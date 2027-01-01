@@ -28,7 +28,7 @@ interface PlayItem { lang: string; text: string; seg: number; label: string }
 
 function loadUi(): UiState {
   const fallback: UiState = {
-    sourceText: '', docTitle: '', sourceLang: 'en', targets: [], engine: 'mymemory',
+    sourceText: '', docTitle: '', sourceLang: LANG_LIST[0].iso, targets: [], engine: 'mymemory',
     settings: DEFAULT_SETTINGS, theme: 'control', colsMode: 'fill', fontSize: 16, includeSource: true,
     voiceMode: 'piper', rate: 1, pitch: 1, systemVoiceByLang: {}, piperByLang: {}, tab: 'translate',
   };
@@ -705,11 +705,12 @@ export default function App() {
 
       {activeTab === 'learning' && (
         <LearningStudio
-          languages={allCols}
+          pageLanguages={allCols}
           textsByLang={Object.fromEntries(allCols.map((code) => [code, code === sourceLang ? segments : segments.map((_, i) => results[code]?.[i] ?? '')]))}
-          defaultA={sourceLang}
-          defaultB={visibleTargets[0] ?? sourceLang}
           playItems={playItems}
+          onEnsurePair={(a, b) => {
+            setTargets((prev) => [...new Set([...prev, ...(a !== sourceLang ? [a] : []), ...(b !== sourceLang ? [b] : [])])]);
+          }}
         />
       )}
 

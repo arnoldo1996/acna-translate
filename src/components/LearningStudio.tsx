@@ -1,15 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import { langByIso } from '../lib/languages';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { LANG_LIST, langByIso } from '../lib/languages';
 
 export interface PlayItemLike { lang: string; text: string; seg: number; label: string }
 type PlayFn = (items: PlayItemLike[]) => Promise<void> | void;
 
 interface Props {
-  languages: string[];
+  pageLanguages: string[];
   textsByLang: Record<string, string[]>;
-  defaultA: string;
-  defaultB: string;
   playItems: PlayFn;
+  onEnsurePair: (a: string, b: string) => void;
 }
 
 type Mode = 'flashcards' | 'dictation' | 'quiz' | 'shadow';
@@ -31,13 +30,12 @@ function shuffled<T>(arr: T[]): T[] {
 
 const PROGRESS_KEY = 'acna-learning-progress-v1';
 
-export default function LearningStudio({ languages, textsByLang, defaultA, defaultB, playItems }: Props) {
-  const [langA, setLangA] = useState(defaultA);
-  const [langB, setLangB] = useState(defaultB);
+export default function LearningStudio({ pageLanguages, textsByLang, playItems, onEnsurePair }: Props) {
+  // No pair is assumed. Both picks start empty and belong to the user.
+  const [langA, setLangA] = useState('');
+  const [langB, setLangB] = useState('');
   const [mode, setMode] = useState<Mode>('flashcards');
-
-  useEffect(() => { if (!languages.includes(langA)) setLangA(languages[0] ?? defaultA); }, [languages, langA, defaultA]);
-  useEffect(() => { if (!languages.includes(langB)) setLangB(languages.find((l) => l !== langA) ?? languages[0] ?? defaultB); }, [languages, langB, langA, defaultB]);
+  const [pairAdded, setPairAdded] = useState(false);
 
   const pairKey = `${langA}|${langB}`;
   const rows = useMemo(() => {
@@ -115,30 +113,54 @@ export default function LearningStudio({ languages, textsByLang, defaultA, defau
     <div>
       <label className="field-label" htmlFor={id}>{label}</label>
       <select id={id} className="field" value={value} onChange={(e) => onChange(e.target.value)}>
-        {languages.map((iso) => <option key={iso} value={iso}>{langByIso(iso).name} ({iso})</option>)}
+        <option value="">Pick a language</option>
+        {LANG_LIST.map((l) => <option key={l.iso} value={l.iso}>{l.name} ({l.iso})</option>)}
       </select>
     </div>
   );
 
-  if (languages.length < 2) {
-    return (
-      <section className="panel no-print" aria-label="Learning studio">
-        <p className="kicker" style={{ marginTop: 0 }}>Learning studio</p>
-        <p className="muted">Your page needs at least two languages to practise between. Add a translation language on the Translate tab, translate the page, then come back here.</p>
-      </section>
+  const pickerPanel = (extra: ReactNode) => (
+    <section className="panel no-print" aria-label="Learning studio">
+      <p className="kicker" style={{ marginTop: 0 }}>Learning studio</p>
+      <p className="muted" style={{ marginTop: 0 }}>Choose the two languages to go back and forth between. Any pair from the catalogue works, including pairs that are not on your page yet.</p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12, marginBottom: 12 }}>
+        {selectPair('Your language', langA, setLangA, 'learn-a')}
+        {selectPair('Language you are learning', langB, setLangB, 'learn-b')}
+      </div>
+      {pageLanguages.length > 1 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          <span className="small muted" style={{ alignSelf: 'center' }}>Pairs already on your page:</span>
+          {pageLanguages.slice(1).map((iso) => (
+            <button key={iso} className="btn btn-ghost" style={{ minHeight: 32, fontSize: 12 }} onClick={() => { setLangA(pageLanguages[0]); setLangB(iso); }}>
+              {langByIso(pageLanguages[0]).name} and {langByIso(iso).name}
+            </button>
+          ))}
+        </div>
+      )}
+      {extra}
+    </section>
+  );
+
+  if (!langA || !langB) {
+    return pickerPanel(<p className="muted">Pick both languages to start. Nothing is chosen for you.</p>);
+  }
+  if (langA === langB) {
+    return pickerPanel(<p className="muted">Pick two different languages, one in each box.</p>);
+  }
+  const bothOnPage = pageLanguages.includes(langA) && pageLanguages.includes(langB);
+  if (!bothOnPage) {
+    return pickerPanel(
+      <>
+        <p className="muted">
+          {langByIso(langA).name} and {langByIso(langB).name} are not both on your page yet, so there are no shared lines to practise with.
+        </p>
+        <button className="btn btn-primary" onClick={() => { onEnsurePair(langA, langB); setPairAdded(true); }}>Put both on my page</button>
+        {pairAdded && <p className="small muted" style={{ marginTop: 8 }}>Added to your page. Switch to the Translate tab, press Translate, then come back here and the lines will line up.</p>}
+      </>,
     );
   }
   if (!rows.length) {
-    return (
-      <section className="panel no-print" aria-label="Learning studio">
-        <p className="kicker" style={{ marginTop: 0 }}>Learning studio</p>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12, marginBottom: 12 }}>
-          {selectPair('Your language', langA, setLangA, 'learn-a')}
-          {selectPair('Language you are learning', langB, setLangB, 'learn-b')}
-        </div>
-        <p className="muted">Nothing to practise yet for this pair. Translate the page first, then the lines will line up here.</p>
-      </section>
-    );
+    return pickerPanel(<p className="muted">Nothing to practise yet for this pair. Translate the page first, then the lines will line up here.</p>);
   }
 
   const knownCount = rows.filter((r) => known.includes(r.seg)).length;

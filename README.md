@@ -95,7 +95,7 @@ More things to poke at: Focus dims every column except one, Surprise language ad
 
 ## Learning studio
 
-Open the Learning tab and practise back and forth between a language you know and one you are learning, using the lines already on your page. Pick both languages from whatever is on the page. If a line has not been translated yet, it simply does not appear.
+Open the Learning tab and practise back and forth between a language you know and one you are learning, using the lines already on your page. Nothing is picked for you: both boxes start empty and offer the whole catalogue. Pairs already on your page are offered as shortcuts. If a pair is not on your page yet, a button puts both languages on the page so you can translate it first. Lines without a translation simply do not appear.
 
 - Flashcards: say the line, turn the card over, listen in either language, tap words to hear them on their own, and mark lines as known. Progress is saved on this device per language pair.
 - Dictation: listen to the target line, type what you heard, and get a match score. You can also say your answer out loud where the browser supports speech recognition.
