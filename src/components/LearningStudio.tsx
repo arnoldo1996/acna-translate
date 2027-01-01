@@ -1,17 +1,21 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { LANG_LIST, langByIso } from '../lib/languages';
 
 export interface PlayItemLike { lang: string; text: string; seg: number; label: string }
 type PlayFn = (items: PlayItemLike[]) => Promise<void> | void;
+
+interface ChatTurn { who: 'you' | 'partner'; mine: string; theirs: string; seg?: number }
 
 interface Props {
   pageLanguages: string[];
   textsByLang: Record<string, string[]>;
   playItems: PlayFn;
   onEnsurePair: (a: string, b: string) => void;
+  translateLine: (text: string, from: string, to: string) => Promise<string>;
+  chatReply: (history: { role: 'user' | 'assistant'; text: string }[], myLang: string, targetLang: string) => Promise<string | null>;
 }
 
-type Mode = 'flashcards' | 'dictation' | 'quiz' | 'shadow';
+type Mode = 'flashcards' | 'dictation' | 'quiz' | 'shadow' | 'conversation';
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
 const wordSet = (s: string) => new Set(norm(s).split(' ').filter(Boolean));
@@ -30,7 +34,7 @@ function shuffled<T>(arr: T[]): T[] {
 
 const PROGRESS_KEY = 'acna-learning-progress-v1';
 
-export default function LearningStudio({ pageLanguages, textsByLang, playItems, onEnsurePair }: Props) {
+export default function LearningStudio({ pageLanguages, textsByLang, playItems, onEnsurePair, translateLine, chatReply }: Props) {
   // No pair is assumed. Both picks start empty and belong to the user.
   const [langA, setLangA] = useState('');
   const [langB, setLangB] = useState('');
@@ -54,6 +58,11 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
   const [listening, setListening] = useState(false);
   const [quizPick, setQuizPick] = useState<string | null>(null);
   const [quizScore, setQuizScore] = useState({ right: 0, total: 0 });
+  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [chatInput, setChatInput] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatListening, setChatListening] = useState(false);
+  const usedPartnerSegs = useRef<number[]>([]);
 
   useEffect(() => {
     setOrder(shuffled(rows.map((r) => r.seg)));
@@ -107,6 +116,71 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
     rec.onerror = () => setHeardText('Could not hear that clearly. Try again closer to the microphone.');
     rec.onend = () => setListening(false);
     try { rec.start(); } catch { setListening(false); }
+  }
+
+  function nextDocPartnerLine(): { text: string; seg: number } | null {
+    const fresh = rows.find((r) => !usedPartnerSegs.current.includes(r.seg));
+    const pick = fresh ?? rows[0];
+    if (!pick) return null;
+    usedPartnerSegs.current = [...usedPartnerSegs.current, pick.seg];
+    return { text: pick.b, seg: pick.seg };
+  }
+
+  async function partnerTurn(extraHistory: { role: 'user' | 'assistant'; text: string }[]): Promise<void> {
+    let replyTarget: string | null = null;
+    try { replyTarget = await chatReply(extraHistory, langA, langB); } catch { replyTarget = null; }
+    let seg: number | undefined;
+    if (!replyTarget) {
+      const doc = nextDocPartnerLine();
+      if (!doc) return;
+      replyTarget = doc.text; seg = doc.seg;
+    }
+    let replyMine = replyTarget;
+    try { replyMine = await translateLine(replyTarget, langB, langA); } catch { /* show target only */ }
+    setTurns((prev) => [...prev, { who: 'partner', mine: replyMine, theirs: replyTarget!, seg }]);
+    play([{ lang: langB, text: replyTarget, seg: seg ?? -1, label: `${metaB.name} partner reply` }]);
+  }
+
+  async function sendChat() {
+    const text = chatInput.trim();
+    if (!text || chatBusy) return;
+    setChatBusy(true);
+    setChatInput('');
+    try {
+      const theirs = await translateLine(text, langA, langB);
+      const youTurn: ChatTurn = { who: 'you', mine: text, theirs };
+      const nextTurns = [...turns, youTurn];
+      setTurns(nextTurns);
+      play([{ lang: langB, text: theirs, seg: -1, label: `Your line in ${metaB.name}` }]);
+      const history = nextTurns.map((tn) => ({ role: tn.who === 'you' ? 'user' as const : 'assistant' as const, text: tn.theirs }));
+      await partnerTurn(history);
+    } catch {
+      setTurns((prev) => [...prev, { who: 'you', mine: text, theirs: text }]);
+    } finally { setChatBusy(false); }
+  }
+
+  function speakChatInput() {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) { setChatInput((v) => v || 'Speech recognition is not available in this browser. Type instead.'); return; }
+    const rec = new SR();
+    rec.lang = langA;
+    rec.interimResults = false;
+    setChatListening(true);
+    rec.onresult = (e: any) => setChatInput(e.results?.[0]?.[0]?.transcript ?? '');
+    rec.onerror = () => setChatListening(false);
+    rec.onend = () => setChatListening(false);
+    try { rec.start(); } catch { setChatListening(false); }
+  }
+
+  function exportChat() {
+    const lines = turns.map((tn) => tn.who === 'you'
+      ? `You (${metaA.name}): ${tn.mine}\nYou in ${metaB.name}: ${tn.theirs}`
+      : `Partner (${metaB.name}): ${tn.theirs}\nPartner in ${metaA.name}: ${tn.mine}`);
+    const blob = new Blob([`Conversation practice: ${metaA.name} and ${metaB.name}\n\n${lines.join('\n\n')}`], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'learning-conversation.txt'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
   }
 
   const selectPair = (label: string, value: string, onChange: (v: string) => void, id: string) => (
@@ -182,6 +256,7 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
             <option value="dictation">Dictation</option>
             <option value="quiz">Quiz</option>
             <option value="shadow">Shadow practice</option>
+            <option value="conversation">Conversation</option>
           </select>
         </div>
       </div>
@@ -279,6 +354,40 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
             ])}>Hear it three times</button>
           </div>
           <p className="small muted">Want it slower? Switch on slow practice in the Voice tab, then come back here.</p>
+        </div>
+      )}
+
+      {mode === 'conversation' && (
+        <div>
+          <p className="muted">Talk back and forth. Type or speak in {metaA.name}. Your words appear in {metaB.name} too, and your partner answers in {metaB.name} with a translation underneath. With a chat model engine selected in Settings your partner replies live. With a translation engine your partner replies using the next unused line from your document.</p>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }} aria-label="Conversation">
+            {!turns.length && <p className="small muted">No turns yet. Let your partner start, or say something yourself below.</p>}
+            {turns.map((tn, i) => (
+              <div key={i} style={{ alignSelf: tn.who === 'you' ? 'flex-end' : 'flex-start', maxWidth: '85%', background: tn.who === 'you' ? 'color-mix(in srgb, var(--gold) 16%, transparent)' : 'var(--surface-2)', border: '1px solid var(--line)', borderRadius: 12, padding: '10px 14px' }}>
+                <p className="kicker" style={{ margin: '0 0 4px' }}>{tn.who === 'you' ? metaA.name : `${metaB.name} partner`}</p>
+                <p style={{ margin: 0, lineHeight: 1.5 }}>{tn.who === 'you' ? tn.mine : tn.theirs}</p>
+                <p className="small muted" style={{ margin: '4px 0 0' }}>{tn.who === 'you' ? tn.theirs : tn.mine}</p>
+                <button className="btn btn-ghost" style={{ minHeight: 28, padding: '1px 8px', fontSize: 11, marginTop: 6 }} onClick={() => play([{ lang: tn.who === 'you' ? langB : langB, text: tn.theirs, seg: tn.seg ?? -1, label: `${metaB.name} line` }])}>Hear in {metaB.name}</button>
+                <button className="btn btn-ghost" style={{ minHeight: 28, padding: '1px 8px', fontSize: 11, marginTop: 6 }} onClick={() => play([{ lang: langA, text: tn.mine, seg: tn.seg ?? -1, label: `${metaA.name} line` }])}>Hear in {metaA.name}</button>
+              </div>
+            ))}
+            {chatBusy && <p className="small muted">Your partner is replying...</p>}
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <button className="btn" disabled={chatBusy || !!turns.length} onClick={() => { setChatBusy(true); void partnerTurn([]).finally(() => setChatBusy(false)); }}>Partner starts</button>
+            {turns.length > 0 && <button className="btn btn-ghost" onClick={exportChat}>Download transcript</button>}
+            {turns.length > 0 && <button className="btn btn-ghost" onClick={() => { setTurns([]); usedPartnerSegs.current = []; }}>Start again</button>}
+          </div>
+
+          <label className="field-label" htmlFor="chat-input">Your turn, in {metaA.name}</label>
+          <textarea id="chat-input" className="field" rows={3} value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder={`Say something in ${metaA.name}`} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void sendChat(); }} />
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            <button className="btn btn-primary" disabled={chatBusy || !chatInput.trim()} onClick={() => void sendChat()}>Send turn</button>
+            <button className="btn" disabled={chatListening} onClick={speakChatInput}>{chatListening ? 'Listening...' : `Speak in ${metaA.name}`}</button>
+            <span className="small muted" style={{ alignSelf: 'center' }}>Ctrl or Cmd plus Enter also sends.</span>
+          </div>
         </div>
       )}
 

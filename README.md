@@ -100,6 +100,7 @@ Open the Learning tab and practise back and forth between a language you know an
 - Flashcards: say the line, turn the card over, listen in either language, tap words to hear them on their own, and mark lines as known. Progress is saved on this device per language pair.
 - Dictation: listen to the target line, type what you heard, and get a match score. You can also say your answer out loud where the browser supports speech recognition.
 - Quiz: read a line in your language and pick its match from the other lines on the page.
+- Conversation: talk back and forth in a chat view. Type or speak in your language and your turn appears in the target language too, played out loud. Your partner answers in the target language with a translation underneath. With a chat engine selected in Settings (Ollama locally or an OpenAI compatible cloud) the partner replies live with a short natural response in the target language. With a translation engine the partner replies with the next unused line from your own document, which keeps practice grounded in your text. Transcripts can be downloaded.
 - Shadow practice: play a line in your language, then in the target language, or hear the target line three times while you speak along. Slow practice from the Voice tab applies here too.
 
 ## Languages

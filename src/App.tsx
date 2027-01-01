@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Logo from './components/Logo';
 import LearningStudio from './components/LearningStudio';
 import { LANG_LIST, langByIso, presetByGroup } from './lib/languages';
-import { DEFAULT_SETTINGS, ENGINES, clearCache, translateSegment, type EngineId, type EngineSettings } from './lib/engines';
+import { DEFAULT_SETTINGS, ENGINES, clearCache, converse, translateSegment, type EngineId, type EngineSettings } from './lib/engines';
 import { detectLanguage, splitSegments } from './lib/segment';
 import { download, stripTimedText, toCsv, toMd, toTxt } from './lib/export';
 import { cancelSystem, fetchPiperCatalog, idbAll, idbDelete, idbPut, pauseSystem, pickSystemVoice, piperFor, piperWav, playBlob, recordingToWav22050, resumeSystem, rmsLevel, speakSystem, systemVoicesFor, loadSystemVoices, type ImportedVoice, type PiperVoice, type VoiceTake } from './lib/voice';
@@ -708,6 +708,8 @@ export default function App() {
           pageLanguages={allCols}
           textsByLang={Object.fromEntries(allCols.map((code) => [code, code === sourceLang ? segments : segments.map((_, i) => results[code]?.[i] ?? '')]))}
           playItems={playItems}
+          translateLine={async (text, from, to) => (from === to ? text : translateSegment({ engine, settings, source: from, target: to, text }))}
+          chatReply={(history, myLang, targetLang) => converse({ engine, settings, myLang, targetLang, history })}
           onEnsurePair={(a, b) => {
             setTargets((prev) => [...new Set([...prev, ...(a !== sourceLang ? [a] : []), ...(b !== sourceLang ? [b] : [])])]);
           }}

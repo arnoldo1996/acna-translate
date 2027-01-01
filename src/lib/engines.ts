@@ -278,3 +278,43 @@ async function viaOpus(text: string, source: string, target: string, onProgress?
   }
   return parts.join(' ');
 }
+
+/**
+ * Conversation partner for the Learning studio, using a chat model when the
+ * chosen engine is one (Ollama locally, or any OpenAI compatible cloud).
+ * Returns null for translation only engines, so the caller can fall back to
+ * lines from the document itself. History is carried in the target language.
+ */
+export async function converse(args: {
+  engine: EngineId;
+  settings: EngineSettings;
+  myLang: string;
+  targetLang: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
+}): Promise<string | null> {
+  const { engine, settings, myLang, targetLang, history } = args;
+  const system = `You are a friendly conversation partner helping someone who speaks ${langByIso(myLang).name} learn ${langByIso(targetLang).name}. Keep replies short, one or two simple natural sentences. Reply only in ${langByIso(targetLang).name}. No translations and no explanations.`;
+  if (engine === 'ollama') {
+    const base = settings.ollamaUrl.trim().replace(/\/$/, '');
+    const res = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: settings.ollamaModel.trim() || 'translategemma:4b', stream: false, messages: [{ role: 'system', content: system }, ...history] }),
+    });
+    await assertOk(res, 'Ollama conversation');
+    const data = await res.json();
+    return (data?.message?.content ?? data?.response ?? '').trim() || null;
+  }
+  if (engine === 'openai') {
+    const base = settings.openaiUrl.trim().replace(/\/$/, '');
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(settings.openaiKey.trim() ? { Authorization: `Bearer ${settings.openaiKey.trim()}` } : {}) },
+      body: JSON.stringify({ model: settings.openaiModel.trim() || 'gpt-4o-mini', temperature: 0.6, messages: [{ role: 'system', content: system }, ...history] }),
+    });
+    await assertOk(res, 'Conversation endpoint');
+    const data = await res.json();
+    return (data?.choices?.[0]?.message?.content ?? '').trim() || null;
+  }
+  return null;
+}
