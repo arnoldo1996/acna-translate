@@ -1,16 +1,21 @@
 /**
- * ACNA Translate mark: the family A formed by two text columns.
- * Copper is the source hand, teal is the live translated signal.
+ * ACNA Translate mark: three text columns side by side.
+ * Each column is one language on the same page. Copper, cream and teal
+ * dots mark the source and the live translated signal.
  */
 export default function Logo({ size = 40 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="ACNA Translate logo: the letter A made from two columns of text" className="shrink-0">
+    <svg width={size} height={size} viewBox="0 0 48 48" role="img" aria-label="ACNA Translate logo: three columns of text side by side" className="shrink-0">
       <rect x="1" y="1" width="46" height="46" rx="9" fill="var(--surface-2)" stroke="var(--line)" strokeWidth="1.5" />
-      <path d="M24 7 36 41M24 7 12 41" fill="none" stroke="var(--ink)" strokeWidth="3" strokeLinecap="round" />
-      <path d="M17.5 30h13" stroke="var(--line-strong)" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M19 17h4M25 20h4M20 24h3" stroke="var(--gold)" strokeWidth="2.4" strokeLinecap="round" />
-      <circle cx="28.5" cy="17" r="2.6" fill="var(--signal)" />
-      <circle cx="24" cy="10.5" r="2.8" fill="var(--gold)" />
+      <rect x="9" y="10" width="8" height="28" rx="1.8" fill="none" stroke="var(--ink)" strokeWidth="2" />
+      <rect x="20" y="10" width="8" height="28" rx="1.8" fill="none" stroke="var(--gold)" strokeWidth="2" />
+      <rect x="31" y="10" width="8" height="28" rx="1.8" fill="none" stroke="var(--signal)" strokeWidth="2" />
+      <circle cx="13" cy="14.5" r="1.7" fill="var(--gold)" />
+      <circle cx="24" cy="14.5" r="1.7" fill="var(--ink)" />
+      <circle cx="35" cy="14.5" r="1.7" fill="var(--signal)" />
+      <path d="M11.5 21h3M11.5 26h3M11.5 31h3" stroke="var(--ink)" strokeWidth="1.6" strokeLinecap="round" opacity="0.75" />
+      <path d="M22.5 21h3M22.5 26h3M22.5 31h3" stroke="var(--gold)" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
+      <path d="M33.5 21h3M33.5 26h3M33.5 31h3" stroke="var(--signal)" strokeWidth="1.6" strokeLinecap="round" opacity="0.85" />
     </svg>
   );
 }
