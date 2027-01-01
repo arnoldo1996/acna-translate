@@ -1,0 +1,10 @@
+id,name,source_url,licence,used_for,notes
+engines-mymemory,MyMemory API,https://mymemory.translated.net/doc/spec.php,MyMemory terms of service,Default cloud adapter in src/lib/engines.ts,Anonymous 5000 characters a day; contact email raises to 50000; 500 byte limit per request handled by chunking
+engines-vambo,Vambo AI translate API,https://vambo.ai/developers,Vambo AI API terms,Cloud adapter in src/lib/engines.ts,POST https://api.vambo.ai/v1/translate with Bearer key; three letter language codes
+models-morena,Vambo AI MORENA 1.5B instruct,https://huggingface.co/vamboai/morena-1.5b-instruct,Apache 2.0,Reference model line behind the Vambo adapter and a suggested local Ollama model,Twelve Latin script African languages plus English French and code; training corpus not released
+models-nllb,Meta NLLB 200 distilled 600M via Transformers.js,https://huggingface.co/facebook/nllb-200-distilled-600M,CC BY-NC 4.0,On device adapter in src/lib/engines.ts,Non commercial only; Xenova quantized build runs in the browser
+engines-libre,LibreTranslate,https://libretranslate.com,AGPL-3.0,Self hosted and hosted adapter in src/lib/engines.ts,User supplies instance address and optional key
+engines-openai-compatible,OpenAI compatible chat completions providers,https://platform.openai.com/docs,Provider terms,Generic cloud adapter in src/lib/engines.ts,User supplies base URL model and key
+engines-ollama,Ollama local server,https://ollama.com,MIT,Ollama adapter in src/lib/engines.ts,User runs the server and chooses the local model
+brand-acna,ACNA brand tokens,https://github.com/arnoldo1996/acna-locals,ACNA app code,Dark studio and paper themes in src/index.css,Shared with ACNA Locals and ACNA Chat; tokens copied from ACNA Locals src/index.css
+pattern-loci,LOCI adapter and attribution pattern,https://loci.acna.example,AGPL-3.0 in the LOCI repo,Architecture only: one adapter per source plus this register,No LOCI code or text copied into this app

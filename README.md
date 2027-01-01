@@ -1,0 +1,107 @@
+# ACNA Translate
+
+ACNA Translate imports a document once and reads it side by side in as many
+languages as the page can hold at the same time. Put English, Sesotho and
+isiZulu on screen together, then keep adding columns until the page is full.
+Extra languages continue in aligned blocks below, segment by segment.
+
+Built with the ACNA brand tokens shared with ACNA Locals and ACNA Chat
+(dark studio theme by default, paper light theme as an option). Built on the
+LOCI pattern: source text first, one small adapter per translation source,
+every source credited, and your work kept on your own device.
+
+## Run it
+
+Requires Node.js LTS and npm.
+
+```sh
+npm install
+npm run dev
+```
+
+Then open the URL printed by Vite. No account, no server of our own, and no
+key needed to try it: the default engine works straight away.
+
+## How it works
+
+1. Paste text, or import a `.txt`, `.md`, `.srt`, `.vtt` or `.csv` file.
+   Subtitle files keep the spoken lines and drop the time codes.
+2. The text is split into paragraphs and sentences. Those segments are the
+   rows of the page, so every language lines up.
+3. Pick a source language (or use Detect) and add target languages.
+   South African and African preset buttons add a whole set at once.
+4. Press Translate side by side. Columns fill the page width, or fix 2, 3,
+   4 or 6 columns at a time. Text size is adjustable.
+5. Edit any cell by hand, listen to a column, copy a column, and export the
+   full grid as text, CSV or Markdown, or print it.
+
+Translations are cached in localStorage on this device, so re-running a
+document does not spend your quota twice. Your document, your language
+choices and your engine keys also stay in localStorage only.
+
+## Translation engines
+
+One adapter per engine behind a shared interface in `src/lib/engines.ts`.
+Pick the engine in Engine settings. Keys stay on this device and are sent
+only to the endpoint you configured.
+
+| Engine | Where it runs | Key needed | Notes |
+| --- | --- | --- | --- |
+| MyMemory | Cloud, at api.mymemory.translated.net | No | Default. Translation memory plus machine translation. Anonymous use is 5,000 characters a day; adding a contact email raises it to 50,000 a day. Each request takes at most 500 bytes, so the app chunks long segments for you. |
+| Vambo AI cloud | Cloud, at api.vambo.ai | Yes, from Vambo Studio | Built for African languages. Vambo documents three letter codes such as eng, zul, xho, sot, afr, swa, fra, plus more languages in their next mode. Their open weight MORENA family (1.5B instruct, Apache 2.0) is the model line behind this work and can also run locally through Ollama. |
+| LibreTranslate | Your own server or a hosted instance | Only if your instance asks | Open source translation server. Point the app at your address. |
+| Any OpenAI compatible cloud | Cloud endpoint you choose | Yes | OpenAI, OpenRouter, Mistral, Groq and similar endpoints that speak the chat completions format. Set base URL, model and key. |
+| Ollama on this computer | Local, at localhost:11434 | No | Local models such as TranslateGemma, or a MORENA GGUF you pulled yourself. |
+| On device NLLB 200 | In this browser | No | Meta NLLB 200 distilled 600M through Transformers.js. About 600 MB downloads once, then it works offline. Licence is CC BY-NC 4.0, so this engine is for private study and research. |
+
+Model notes, checked against each maker page:
+
+- **Vambo AI MORENA** is a 1.5B decoder trained from scratch for twelve
+  Latin script African languages plus English and French, released under
+  Apache 2.0. Vambo reports English into five African languages at chrF++
+  45.8 in three shot prompting. The training corpus is not released.
+- **Helsinki-NLP Opus-MT** is a large family of small per pair MarianMT
+  models. They are fast and permissive, and a good fit for a future fully
+  on device per pair adapter.
+- **MADLAD-400** by Google covers 400 plus languages under Apache 2.0 and
+  is a strong candidate for a hosted adapter later.
+- **NLLB-200** by Meta covers 200 languages and powers the on device engine
+  here, with the non commercial licence noted above.
+
+See `ATTRIBUTION/register.csv` for the source register, in the LOCI style.
+
+## Languages
+
+The catalogue in `src/lib/languages.ts` carries the South African official
+languages first (English, isiZulu, isiXhosa, Afrikaans, Sesotho, Sepedi,
+Setswana, Xitsonga, siSwati, Tshivenda, isiNdebele), then a working African
+set, then a world set. Each entry carries the codes the engines need: ISO
+for MyMemory and LibreTranslate, three letter codes for Vambo, and FLORES
+200 codes for on device NLLB. Coverage per engine still depends on the
+engine: a language can be listed here and still be unavailable for a given
+pair on a given engine, in which case that cell shows the engine error and
+you can switch engines and retry.
+
+Note on names: Southern Sotho is Sesotho (code `st`, FLORES `sot_Latn`).
+Northern Sotho is Sepedi (code `nso`). The app keeps both, because people
+ask for Sotho and mean either one.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `src/App.tsx` | Import, language picker, side by side reader grid, export |
+| `src/lib/languages.ts` | Language catalogue with per engine codes |
+| `src/lib/engines.ts` | One adapter per translation engine, plus the local cache |
+| `src/lib/segment.ts` | Segmentation, chunking, language detection |
+| `src/lib/export.ts` | Text, CSV and Markdown export and subtitle import cleaning |
+| `ATTRIBUTION/register.csv` | Source and licence register |
+
+## Licence
+
+App code is MIT, see `LICENSE`. Third party models and services keep their
+own licences: Vambo MORENA weights Apache 2.0, NLLB 200 CC BY-NC 4.0,
+MyMemory under its terms of service, LibreTranslate under its licence, and
+cloud model providers under their own terms. Machine translation can be
+wrong. Check important text with a speaker of the language before you
+publish it.
