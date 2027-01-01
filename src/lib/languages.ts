@@ -83,5 +83,5 @@ export const LANG_MAP = new Map<string, Lang>(LANGUAGES.map((l) => [l.iso, l]));
 export const LANG_LIST = [...LANG_MAP.values()];
 export const langByIso = (iso: string): Lang => LANG_MAP.get(iso) ?? { iso, name: iso, native: iso, group: 'World' };
 
-export const SA_PRESET = ['zu', 'xh', 'af', 'st', 'nso', 'tn', 'ts', 'ss', 've', 'nr'];
-export const AFRICA_PRESET = ['sw', 'ha', 'yo', 'ig', 'am', 'so', 'sn', 'rw', 'ny', 'ln'];
+/** Presets are derived from the catalogue groups, not maintained as separate lists. */
+export const presetByGroup = (group: Lang['group']): string[] => LANG_LIST.filter((l) => l.group === group).map((l) => l.iso);

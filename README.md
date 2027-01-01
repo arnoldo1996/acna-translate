@@ -53,6 +53,8 @@ only to the endpoint you configured.
 | Any OpenAI compatible cloud | Cloud endpoint you choose | Yes | OpenAI, OpenRouter, Mistral, Groq and similar endpoints that speak the chat completions format. Set base URL, model and key. |
 | Ollama on this computer | Local, at localhost:11434 | No | Local models such as TranslateGemma, or a MORENA GGUF you pulled yourself. |
 | On device NLLB 200 | In this browser | No | Meta NLLB 200 distilled 600M through Transformers.js. About 600 MB downloads once, then it works offline. Licence is CC BY-NC 4.0, so this engine is for private study and research. |
+| On device Opus MT per pair | In this browser | No | Small Helsinki-NLP MarianMT models, one per pair, through Transformers.js. Each pair downloads once and then works offline. Only pairs published as browser models can be used. |
+| Microsoft Azure Translator | Cloud, at Microsoft | Yes, Azure key | Wide language support. Optional regional endpoint. Sent only to Microsoft. |
 
 Model notes, checked against each maker page:
 
@@ -69,6 +71,18 @@ Model notes, checked against each maker page:
   here, with the non commercial licence noted above.
 
 See `ATTRIBUTION/register.csv` for the source register, in the LOCI style.
+
+## Voice and playback
+
+Press Voice to control how the page sounds.
+
+- Two routes: neural Piper voices that run on this device, or the voices already built into the browser and operating system.
+- The Piper voice list is fetched live from the official rhasspy/piper-voices catalogue on Hugging Face. Nothing is baked into the app, so new voices appear as they are published. Selecting a voice downloads it once (tens of MB), then it plays offline.
+- Piper coverage today includes English (many voices), Afrikaans, isiXhosa, Sesotho, Setswana, Swahili, French, Spanish, German and Portuguese. isiZulu has no Piper voice yet, so playback falls back to a device voice and the panel says so.
+- Controls: Play the page (reads across every column, segment by segment), Play column, Play per segment, Pause, Resume, Stop, speed, pitch for device voices, a voice picker and speaker picker per language, a slow practice mode at about sixty percent speed, repeat playback, and a WAV download per segment when a neural voice exists for that language. Space pauses and resumes while playing.
+- The cell being read is highlighted as playback moves.
+
+More things to poke at: Focus dims every column except one, Surprise language adds a random catalogue language, documents can be saved and reopened from this device, and the reader estimates how long the source takes to hear.
 
 ## Languages
 

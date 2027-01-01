@@ -8,3 +8,7 @@ engines-openai-compatible,OpenAI compatible chat completions providers,https://p
 engines-ollama,Ollama local server,https://ollama.com,MIT,Ollama adapter in src/lib/engines.ts,User runs the server and chooses the local model
 brand-acna,ACNA brand tokens,https://github.com/arnoldo1996/acna-locals,ACNA app code,Dark studio and paper themes in src/index.css,Shared with ACNA Locals and ACNA Chat; tokens copied from ACNA Locals src/index.css
 pattern-loci,LOCI adapter and attribution pattern,https://loci.acna.example,AGPL-3.0 in the LOCI repo,Architecture only: one adapter per source plus this register,No LOCI code or text copied into this app
+engines-azure,Microsoft Azure Translator v3,https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/v3/translate,Microsoft terms,Azure adapter in src/lib/engines.ts,User supplies key and optional region; sent only to Microsoft
+engines-opus,Helsinki-NLP Opus-MT Xenova browser models,https://huggingface.co/Xenova/opus-mt-en-fr,Apache 2.0 or CC BY 4.0,On device per pair adapter in src/lib/engines.ts,Model id pattern Xenova/opus-mt-{src}-{tgt}; ja maps to jap
+voices-piper,Piper neural voices rhasspy/piper-voices,https://huggingface.co/rhasspy/piper-voices,MIT,Voice catalogue fetched live in src/lib/voice.ts,Voice list is fetched at runtime from voices.json; no fixed voice list shipped in app code
+package-piper-web,piper-tts-web,https://www.npmjs.com/package/piper-tts-web,MIT,Piper browser runtime in src/lib/voice.ts,Wasm assets copied to /onnx/ and /piper/ by vite-plugin-static-copy

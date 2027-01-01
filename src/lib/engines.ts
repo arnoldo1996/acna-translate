@@ -9,7 +9,7 @@
 import { chunkLong, hashKey } from './segment';
 import { langByIso } from './languages';
 
-export type EngineId = 'mymemory' | 'libretranslate' | 'vambo' | 'openai' | 'ollama' | 'nllb';
+export type EngineId = 'mymemory' | 'libretranslate' | 'vambo' | 'openai' | 'ollama' | 'nllb' | 'opus' | 'azure';
 
 export interface EngineSettings {
   email: string;
@@ -21,6 +21,8 @@ export interface EngineSettings {
   openaiKey: string;
   ollamaUrl: string;
   ollamaModel: string;
+  azureKey: string;
+  azureRegion: string;
 }
 
 export const DEFAULT_SETTINGS: EngineSettings = {
@@ -33,15 +35,19 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   openaiKey: '',
   ollamaUrl: 'http://localhost:11434',
   ollamaModel: 'translategemma:4b',
+  azureKey: '',
+  azureRegion: '',
 };
 
 export const ENGINES: { id: EngineId; name: string; blurb: string; needsKey: boolean; licence: string }[] = [
   { id: 'mymemory', name: 'MyMemory (no key needed)', blurb: 'Works straight away in the browser. Translation memory plus machine translation, wide language cover. Anonymous limit is 5,000 characters a day. Add an email below to raise it to 50,000 a day.', needsKey: false, licence: 'MyMemory terms of service' },
-  { id: 'vambo', name: 'Vambo AI cloud', blurb: 'Vambo AI translation API, built for African languages. Uses the MORENA family behind their API. Paste a Vambo Studio key below. Codes use their three letter forms.', needsKey: true, licence: 'Vambo AI API terms' },
+  { id: 'vambo', name: 'Vambo AI cloud', blurb: 'Vambo AI translation API, built for African languages. Paste a Vambo Studio key below. The app sends the three letter codes Vambo documents.', needsKey: true, licence: 'Vambo AI API terms' },
   { id: 'libretranslate', name: 'LibreTranslate (self hosted or hosted)', blurb: 'Open source translation server. Point it at your own instance or a hosted one and add a key if your instance asks for one.', needsKey: false, licence: 'LibreTranslate AGPL', },
   { id: 'openai', name: 'Any OpenAI compatible cloud', blurb: 'Any cloud that speaks the OpenAI chat format: OpenAI, OpenRouter, Mistral, Groq and similar. Set the base URL, model and key.', needsKey: true, licence: 'Provider terms' },
-  { id: 'ollama', name: 'Ollama on this computer', blurb: 'Local models through Ollama, for example TranslateGemma or a Vambo MORENA GGUF you pulled yourself. Start Ollama with OLLAMA_HOST=0.0.0.0 and allow this origin if the browser blocks it.', needsKey: false, licence: 'Model licence depends on the model' },
+  { id: 'ollama', name: 'Ollama on this computer', blurb: 'Local models through Ollama on this computer. Pull a translation model there first, then name it below. Start Ollama with OLLAMA_HOST=0.0.0.0 and allow this origin if the browser blocks it.', needsKey: false, licence: 'Model licence depends on the model' },
   { id: 'nllb', name: 'On device NLLB 200', blurb: 'Meta NLLB 200 distilled 600M running in this browser through Transformers.js. About 600 MB downloads once and then works offline. Best for privacy, slowest on a weak device. Non commercial licence, see the model card.', needsKey: false, licence: 'CC BY-NC 4.0 (Meta NLLB)' },
+  { id: 'opus', name: 'On device Opus MT per pair', blurb: 'Small Helsinki-NLP MarianMT models, one per language pair, running in this browser. Each pair downloads once (roughly 100 to 450 MB) and then works offline. Only pairs published as browser models can be used, and the cell will tell you if yours is not one of them.', needsKey: false, licence: 'Apache 2.0 or CC BY 4.0 (Helsinki-NLP)' },
+  { id: 'azure', name: 'Microsoft Azure Translator cloud', blurb: 'a hosted translator with wide language support. Paste a Translator key and optional region, then translate. Sent only to Microsoft.', needsKey: true, licence: 'Microsoft terms' },
 ];
 
 const CACHE_KEY = 'acna-translate-cache-v1';
@@ -78,6 +84,8 @@ export async function translateSegment(args: TranslateArgs): Promise<string> {
   else if (engine === 'openai') out = await viaChatLLM(text, source, target, settings, 'openai', signal);
   else if (engine === 'ollama') out = await viaChatLLM(text, source, target, settings, 'ollama', signal);
   else if (engine === 'nllb') out = await viaNllb(text, source, target, args.onProgress, signal);
+  else if (engine === 'opus') out = await viaOpus(text, source, target, args.onProgress, signal);
+  else if (engine === 'azure') out = await viaAzure(text, source, target, settings, signal);
 
   out = out.trim();
   if (out) { const c = readCache(); c[cacheKey] = out; writeCache(c); }
@@ -208,6 +216,64 @@ async function viaNllb(text: string, source: string, target: string, onProgress?
   for (const chunk of chunkLong(text, 900)) {
     if (signal?.aborted) throw new Error('Stopped');
     const res: any = await nllbPipe(chunk, { src_lang: srcFlores, tgt_lang: tgtFlores, max_new_tokens: 512 });
+    parts.push(Array.isArray(res) ? res[0]?.translation_text ?? '' : res?.translation_text ?? '');
+  }
+  return parts.join(' ');
+}
+
+async function viaAzure(text: string, source: string, target: string, s: EngineSettings, signal?: AbortSignal): Promise<string> {
+  if (!s.azureKey.trim()) throw new Error('Add an Azure Translator key in engine settings first.');
+  const host = s.azureRegion.trim()
+    ? `${s.azureRegion.trim()}.api.cognitive.microsofttranslator.com`
+    : 'api.cognitive.microsofttranslator.com';
+  const url = `https://${host}/translate?api-version=3.0&from=${encodeURIComponent(source)}&to=${encodeURIComponent(target)}`;
+  const parts: string[] = [];
+  for (const chunk of chunkLong(text, 4000)) {
+    const res = await fetch(url, {
+      method: 'POST', signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'Ocp-Apim-Subscription-Key': s.azureKey.trim(),
+        ...(s.azureRegion.trim() ? { 'Ocp-Apim-Subscription-Region': s.azureRegion.trim() } : {}),
+      },
+      body: JSON.stringify([{ Text: chunk }]),
+    });
+    await assertOk(res, 'Azure Translator');
+    const data: any = await res.json();
+    const t = data?.[0]?.translations?.[0]?.text;
+    if (!t) throw new Error('Azure Translator returned no translation for this pair. Check the key, region and language support.');
+    parts.push(t);
+  }
+  return parts.join(' ');
+}
+
+// Helsinki Opus-MT per pair models in the browser. Model ids follow the
+// Xenova naming on Hugging Face; a pair with no published browser model
+// fails with a clear message instead of guessing.
+const opusCode = (iso: string) => {
+  const p = iso.toLowerCase().split('-')[0];
+  return p === 'ja' ? 'jap' : p;
+};
+const opusPipes = new Map<string, Promise<any>>();
+async function viaOpus(text: string, source: string, target: string, onProgress?: (n: string) => void, signal?: AbortSignal): Promise<string> {
+  const modelId = `Xenova/opus-mt-${opusCode(source)}-${opusCode(target)}`;
+  if (signal?.aborted) throw new Error('Stopped');
+  // @ts-ignore dynamic browser only dependency
+  const transformers: any = await import('@xenova/transformers');
+  if (!opusPipes.has(modelId)) {
+    onProgress?.(`Downloading the ${modelId} model once for this pair.`);
+    opusPipes.set(modelId, transformers.pipeline('translation', modelId, {
+      quantized: true,
+      progress_callback: (p: any) => { if (p?.status === 'progress') onProgress?.(`Downloading ${modelId} ${Math.round(p.progress ?? 0)}%`); },
+    }));
+  }
+  let pipe: any;
+  try { pipe = await opusPipes.get(modelId); }
+  catch { opusPipes.delete(modelId); throw new Error(`No browser Opus MT model is published for this pair (${modelId}). Pick another engine for it.`); }
+  const parts: string[] = [];
+  for (const chunk of chunkLong(text, 900)) {
+    if (signal?.aborted) throw new Error('Stopped');
+    const res: any = await pipe(chunk, { max_new_tokens: 512 });
     parts.push(Array.isArray(res) ? res[0]?.translation_text ?? '' : res?.translation_text ?? '');
   }
   return parts.join(' ');
