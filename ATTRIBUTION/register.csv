@@ -12,3 +12,5 @@ engines-azure,Microsoft Azure Translator v3,https://learn.microsoft.com/en-us/az
 engines-opus,Helsinki-NLP Opus-MT Xenova browser models,https://huggingface.co/Xenova/opus-mt-en-fr,Apache 2.0 or CC BY 4.0,On device per pair adapter in src/lib/engines.ts,Model id pattern Xenova/opus-mt-{src}-{tgt}; ja maps to jap
 voices-piper,Piper neural voices rhasspy/piper-voices,https://huggingface.co/rhasspy/piper-voices,MIT,Voice catalogue fetched live in src/lib/voice.ts,Voice list is fetched at runtime from voices.json; no fixed voice list shipped in app code
 package-piper-web,piper-tts-web,https://www.npmjs.com/package/piper-tts-web,MIT,Piper browser runtime in src/lib/voice.ts,Wasm assets copied to /onnx/ and /piper/ by vite-plugin-static-copy
+package-jszip,JSZip,https://www.npmjs.com/package/jszip,MIT,Dataset zip export in Voice studio,Licence file ships with the package
+trainer-piper1-gpl,OHF-Voice piper1-gpl trainer,https://github.com/OHF-Voice/piper1-gpl,GPL-3.0 in its own repo,External training tool referenced by the exported dataset notes,Not bundled in this app; users run it on their own machine with a GPU

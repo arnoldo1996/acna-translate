@@ -4,7 +4,7 @@ import { LANG_LIST, langByIso, presetByGroup } from './lib/languages';
 import { DEFAULT_SETTINGS, ENGINES, clearCache, translateSegment, type EngineId, type EngineSettings } from './lib/engines';
 import { detectLanguage, splitSegments } from './lib/segment';
 import { download, stripTimedText, toCsv, toMd, toTxt } from './lib/export';
-import { cancelSystem, fetchPiperCatalog, pauseSystem, pickSystemVoice, piperFor, piperWav, playBlob, resumeSystem, speakSystem, systemVoicesFor, loadSystemVoices, type PiperVoice } from './lib/voice';
+import { cancelSystem, fetchPiperCatalog, idbAll, idbDelete, idbPut, pauseSystem, pickSystemVoice, piperFor, piperWav, playBlob, recordingToWav22050, resumeSystem, rmsLevel, speakSystem, systemVoicesFor, loadSystemVoices, type ImportedVoice, type PiperVoice, type VoiceTake } from './lib/voice';
 
 const STORE_KEY = 'acna-translate-ui-v1';
 const DOCS_KEY = 'acna-translate-docs-v1';
@@ -79,6 +79,21 @@ export default function App() {
   const [repeatOn, setRepeatOn] = useState(false);
   const [slowOn, setSlowOn] = useState(false);
   const [focusLang, setFocusLang] = useState<string | null>(null);
+  // Voice studio: record prompts, export a Piper training dataset, import a trained voice back.
+  const [showStudio, setShowStudio] = useState(false);
+  const [takes, setTakes] = useState<VoiceTake[]>([]);
+  const [importedVoices, setImportedVoices] = useState<ImportedVoice[]>([]);
+  const [customPrompts, setCustomPrompts] = useState<string[]>([]);
+  const [newPrompt, setNewPrompt] = useState('');
+  const [recordingId, setRecordingId] = useState<string | null>(null);
+  const [recElapsed, setRecElapsed] = useState(0);
+  const [recLevel, setRecLevel] = useState(0);
+  const [studioVoiceName, setStudioVoiceName] = useState('');
+  const [studioLang, setStudioLang] = useState(initial.sourceLang);
+  const [studioEspeak, setStudioEspeak] = useState('');
+  const [importOnnx, setImportOnnx] = useState<File | null>(null);
+  const [importJson, setImportJson] = useState<File | null>(null);
+  const recRef = useRef<{ recorder: MediaRecorder; stream: MediaStream; ctx: AudioContext; timer: number; promptId: string; promptText: string; startedAt: number } | null>(null);
   const playToken = useRef(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const pausedRef = useRef(false);
@@ -90,6 +105,10 @@ export default function App() {
   }, [theme, sourceText, docTitle, sourceLang, targets, engine, settings, colsMode, fontSize, includeSource, voiceMode, rate, pitch, systemVoiceByLang, piperByLang]);
 
   useEffect(() => { void loadSystemVoices().then(setSystemVoices); }, []);
+  useEffect(() => {
+    void idbAll('takes').then((rows) => setTakes(rows as VoiceTake[])).catch(() => undefined);
+    void idbAll('voices').then((rows) => setImportedVoices(rows as ImportedVoice[])).catch(() => undefined);
+  }, []);
   useEffect(() => {
     if (!showVoice || piperCatalog) return;
     fetchPiperCatalog().then(setPiperCatalog).catch((e: any) => setVoiceNote(e?.message ?? 'Voice catalogue unavailable.'));
@@ -173,6 +192,10 @@ export default function App() {
   function chosenPiper(iso: string) {
     const opts = piperCatalog ? piperFor(piperCatalog, iso) : [];
     const saved = piperByLang[iso];
+    if (saved?.id.startsWith('local:')) {
+      const rec = importedVoices.find((v) => `local:${v.id}` === saved.id && v.lang === iso);
+      if (rec) return { voice: { id: saved.id, label: `Your voice - ${rec.name}`, speakers: rec.speakers, quality: 'custom', family: iso } as PiperVoice, speaker: saved.speaker, opts };
+    }
     const hit = saved ? opts.find((v) => v.id === saved.id) : undefined;
     return { voice: hit ?? opts[0], speaker: hit ? saved!.speaker : 0, opts };
   }
@@ -237,6 +260,164 @@ export default function App() {
       a.href = url; a.download = `${code}-segment-${segIdx + 1}.wav`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 3000);
     } catch (e: any) { setStatus(e?.message ?? 'Could not make audio for that segment.'); }
+  }
+
+  // ---------- Voice studio ----------
+  const studioPrompts = useMemo(() => [
+    ...segments.map((text, i) => ({ id: `seg-${i}`, text })),
+    ...customPrompts.map((text, i) => ({ id: `custom-${i}`, text })),
+  ], [segments, customPrompts]);
+  const takeFor = (p: { id: string; text: string }) => takes.find((t) => t.id === p.id && t.promptText === p.text);
+  const studioTakes = studioPrompts.map(takeFor).filter(Boolean) as VoiceTake[];
+  const studioSeconds = studioTakes.reduce((a, t) => a + (t.duration || 0), 0);
+
+  async function startRecording(promptId: string, promptText: string) {
+    if (recRef.current) return;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      const ctx: AudioContext = new Ctx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      source.connect(analyser);
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) || '';
+      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+      const startedAt = Date.now();
+      const timer = window.setInterval(() => {
+        setRecElapsed((Date.now() - startedAt) / 1000);
+        const buf = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(buf);
+        setRecLevel(Math.min(1, rmsLevel(buf) * 4));
+      }, 120);
+      recorder.onstop = () => {
+        window.clearInterval(timer);
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => undefined);
+        recRef.current = null;
+        setRecordingId(null); setRecElapsed(0); setRecLevel(0);
+        void (async () => {
+          try {
+            const raw = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            const wav = await recordingToWav22050(await raw.arrayBuffer());
+            const take: VoiceTake = { id: promptId, promptText, wav, duration: (Date.now() - startedAt) / 1000, createdAt: new Date().toISOString() };
+            await idbPut('takes', take);
+            setTakes((prev) => [...prev.filter((t) => t.id !== promptId), take]);
+            setStatus(`Saved that take (${take.duration.toFixed(1)} seconds). Keep going, or listen back before you move on.`);
+          } catch (e: any) { setStatus(e?.message ?? 'That recording could not be saved. Try again.'); }
+        })();
+      };
+      recRef.current = { recorder, stream, ctx, timer, promptId, promptText, startedAt };
+      recorder.start();
+      setRecordingId(promptId);
+    } catch { setStatus('Microphone access was blocked or no microphone is available. Allow microphone access in the browser, then try again.'); }
+  }
+  function stopRecording() { try { recRef.current?.recorder.stop(); } catch { /* already stopped */ } }
+  function playTake(take: VoiceTake) {
+    const url = URL.createObjectURL(take.wav);
+    const a = new Audio(url);
+    a.addEventListener('ended', () => URL.revokeObjectURL(url), { once: true });
+    void a.play();
+  }
+  async function deleteTake(id: string) {
+    await idbDelete('takes', id).catch(() => undefined);
+    setTakes((prev) => prev.filter((t) => t.id !== id));
+  }
+
+  async function exportDataset() {
+    if (!studioTakes.length) { setStatus('Record at least one line first.'); return; }
+    try {
+      const JSZip = (await import('jszip')).default;
+      const zip = new JSZip();
+      const audio = zip.folder('audio')!;
+      const rows: string[] = [];
+      studioTakes.forEach((take, i) => {
+        const name = `${String(i + 1).padStart(4, '0')}.wav`;
+        audio.file(name, take.wav);
+        rows.push(`${name}|${take.promptText.replace(/\s+/g, ' ').replace(/\|/g, ' ')}`);
+      });
+      zip.file('metadata.csv', rows.join('\n') + '\n');
+      zip.file('metadata.json', JSON.stringify({ voiceName: studioVoiceName || 'my-voice', language: studioLang, espeakVoice: studioEspeak || 'FILL_ME_IN', recordings: studioTakes.length, totalSeconds: Math.round(studioSeconds), sampleRate: 22050, format: 'mono PCM16 wav' }, null, 2));
+      zip.file('TRAINING_README.txt', [
+        'Training your voice with the open Piper model',
+        '==============================================',
+        '',
+        'This dataset was recorded and exported from ACNA Translate Voice studio.',
+        `Recordings: ${studioTakes.length}    Total audio: ${Math.round(studioSeconds)} seconds    Language: ${studioLang}`,
+        '',
+        'Training runs outside the browser, on a computer with a GPU. It takes time',
+        '(often hours) and more clean audio makes a better voice. Twenty to thirty',
+        'minutes is a sensible first target. An hour or more is better.',
+        '',
+        'Steps',
+        '1. Install the open trainer (OHF-Voice piper1-gpl) and read its training guide:',
+        '   https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/TRAINING.md',
+        '2. Download a base checkpoint in the same quality (medium or high) from:',
+        '   https://huggingface.co/datasets/rhasspy/piper-checkpoints',
+        '3. Check the espeak-ng voice name for your language:',
+        '   espeak-ng --voices',
+        '   (Current: ' + (studioEspeak || 'not set yet, fill this in') + ')',
+        '4. Fine-tune from that checkpoint. Current piper1-gpl (1.9+) renamed the module',
+        '   to piper_tts. If your version differs, follow its own docs:',
+        '',
+        '   python3 -m piper_tts.train fit \\',
+        `     --data.voice_name "${(studioVoiceName || 'my-voice').replace(/"/g, '')}" \\`,
+        '     --data.csv_path /path/to/this/dataset/metadata.csv \\',
+        '     --data.audio_dir /path/to/this/dataset/audio \\',
+        '     --model.sample_rate 22050 \\',
+        `     --data.espeak_voice "${studioEspeak || 'FILL_ME_IN'}" \\`,
+        '     --data.cache_dir /path/to/cache \\',
+        '     --data.config_path /path/to/write/config.json \\',
+        '     --data.batch_size 32 \\',
+        '     --ckpt_path /path/to/downloaded/base-checkpoint.ckpt',
+        '',
+        '5. Export the trained checkpoint to ONNX using the piper1-gpl export tool',
+        '   described in its docs. You end up with two files, for example:',
+        '   my-voice.onnx  and  my-voice.onnx.json',
+        '6. Bring those two files back into ACNA Translate Voice studio (Import a',
+        '   trained voice), assign the language, and it appears in the Voice panel.',
+        '',
+        'The recordings in audio/ are yours. Piper voices you train are yours to use',
+        'under the licence of the base checkpoint you fine-tuned from.',
+      ].join('\n'));
+      const blob = await zip.generateAsync({ type: 'blob' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `${(studioVoiceName || 'my-voice').replace(/[^\w-]+/g, '-').toLowerCase()}-training-dataset.zip`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
+      setStatus('Dataset downloaded. It contains your recordings, metadata.csv and step by step training notes.');
+    } catch (e: any) { setStatus(e?.message ?? 'Dataset export failed.'); }
+  }
+
+  async function importTrainedVoice() {
+    if (!importOnnx || !importJson) { setStatus('Pick both files: the .onnx model and its .onnx.json config.'); return; }
+    try {
+      const configText = await importJson.text();
+      let config: any;
+      try { config = JSON.parse(configText); } catch { throw new Error('That config file is not valid JSON. Pick the .onnx.json that goes with the model.'); }
+      if (!config?.phoneme_id_map || !config?.audio?.sample_rate) throw new Error('That config does not look like a Piper voice config (missing phoneme map or sample rate). Export the voice again and pick its matching file pair.');
+      const speakers = config.num_speakers ?? Object.keys(config.speaker_id_map ?? {}).length ?? 1;
+      const rec: ImportedVoice = {
+        id: (crypto as any).randomUUID ? crypto.randomUUID() : String(Date.now()),
+        name: studioVoiceName.trim() || importOnnx.name.replace(/\.onnx$/, ''),
+        lang: studioLang,
+        onnx: importOnnx,
+        configText,
+        speakers: Math.max(1, speakers || 1),
+        createdAt: new Date().toISOString(),
+      };
+      await idbPut('voices', rec);
+      setImportedVoices((prev) => [...prev, rec]);
+      setPiperByLang((s) => ({ ...s, [studioLang]: { id: `local:${rec.id}`, speaker: 0 } }));
+      setVoiceMode('piper');
+      setStatus(`${rec.name} is imported and selected for ${langByIso(studioLang).name}. Press Test voice in the Voice panel to hear it.`);
+    } catch (e: any) { setStatus(e?.message ?? 'Import failed.'); }
+  }
+  async function deleteImportedVoice(id: string) {
+    await idbDelete('voices', id).catch(() => undefined);
+    setImportedVoices((prev) => prev.filter((v) => v.id !== id));
   }
 
   useEffect(() => {
@@ -317,6 +498,7 @@ export default function App() {
         </div>
         <button className="btn" aria-pressed={theme === 'swiss'} onClick={() => setTheme(theme === 'control' ? 'swiss' : 'control')}>{theme === 'control' ? 'Paper theme' : 'Studio theme'}</button>
         <button className="btn" aria-expanded={showVoice} onClick={() => setShowVoice((v) => !v)}>Voice</button>
+        <button className="btn" aria-expanded={showStudio} onClick={() => setShowStudio((v) => !v)}>Voice studio</button>
         <button className="btn" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)}>Engine settings</button>
       </header>
 
@@ -366,10 +548,11 @@ export default function App() {
                 <div key={iso} className="panel" style={{ padding: 12 }}>
                   <p style={{ margin: '0 0 8px' }}><strong>{meta.name}</strong> <span className="muted small">{meta.native} - {iso}</span></p>
                   {voiceMode === 'piper' ? (
-                    piperOpts.length ? (
+                    (piperOpts.length || importedVoices.some((v) => v.lang === iso)) ? (
                       <>
                         <label className="field-label" htmlFor={`piper-${iso}`}>Neural voice</label>
                         <select id={`piper-${iso}`} className="field" value={chosen.voice?.id ?? ''} onChange={(e) => setPiperByLang((s) => ({ ...s, [iso]: { id: e.target.value, speaker: 0 } }))}>
+                          {importedVoices.filter((v) => v.lang === iso).map((v) => <option key={v.id} value={`local:${v.id}`}>Your voice - {v.name}{v.speakers > 1 ? ` - ${v.speakers} speakers` : ''}</option>)}
                           {piperOpts.map((v) => <option key={v.id} value={v.id}>{v.label} - {v.quality}{v.speakers > 1 ? ` - ${v.speakers} speakers` : ''}</option>)}
                         </select>
                         {(chosen.voice?.speakers ?? 1) > 1 && (
@@ -401,6 +584,108 @@ export default function App() {
             {!voiceLangs.length && <p className="small muted">Add languages below and their voices will appear here.</p>}
           </div>
           {voiceNote && <p role="status" className="small muted" style={{ marginBottom: 0 }}>{voiceNote}</p>}
+        </section>
+      )}
+
+      {showStudio && (
+        <section className="panel no-print" aria-label="Voice studio" style={{ marginBottom: 16 }}>
+          <p className="kicker" style={{ marginTop: 0 }}>Voice studio</p>
+          <p className="muted" style={{ marginTop: 0, maxWidth: 860 }}>
+            Train the open Piper model on your own voice. Read the lines from your document out loud, and this page packages them into a training dataset.
+            Training itself needs a GPU and a few hours on a computer outside the browser. When your voice is trained, bring its two files back here and play the page with it.
+            Recordings and imported voices stay in this browser storage on this device. Nothing is uploaded by this app.
+          </p>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            <div>
+              <p className="field-label">1. Set up your voice</p>
+              <label className="field-label" htmlFor="studio-name">Voice name</label>
+              <input id="studio-name" className="field" value={studioVoiceName} onChange={(e) => setStudioVoiceName(e.target.value)} placeholder="A name for your voice, for example your first name" style={{ marginBottom: 10 }} />
+              <label className="field-label" htmlFor="studio-lang">Language you are recording</label>
+              <select id="studio-lang" className="field" value={studioLang} onChange={(e) => setStudioLang(e.target.value)} style={{ marginBottom: 10 }}>
+                {LANG_LIST.map((l) => <option key={l.iso} value={l.iso}>{l.name} ({l.iso})</option>)}
+              </select>
+              <label className="field-label" htmlFor="studio-espeak">Pronunciation voice name for training</label>
+              <input id="studio-espeak" className="field" value={studioEspeak} onChange={(e) => setStudioEspeak(e.target.value)} placeholder="The espeak-ng voice name for this language" />
+              <p className="small muted">The training notes in your download use this name. You can also fill it in later from the trainer guide.</p>
+
+              <p className="field-label" style={{ marginTop: 16 }}>2. Read your lines</p>
+              <p className="small muted">Quieter room, steady distance from the microphone, natural pace. Listen back to each take before moving on. Re-recording a line replaces its old take.</p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {studioPrompts.map((p) => {
+                  const take = takeFor(p);
+                  const isRec = recordingId === p.id;
+                  return (
+                    <div key={p.id} className="panel" style={{ padding: 10 }}>
+                      <p style={{ margin: '0 0 6px', lineHeight: 1.5 }}>{p.text}</p>
+                      <p className="small muted" style={{ margin: '0 0 8px' }}>{take ? `Take saved: ${take.duration.toFixed(1)} seconds` : 'No take yet'}</p>
+                      {isRec && (
+                        <div style={{ marginBottom: 8 }}>
+                          <div aria-hidden="true" style={{ height: 8, background: 'var(--surface-2)', borderRadius: 999 }}>
+                            <div style={{ width: `${Math.round(recLevel * 100)}%`, height: '100%', background: 'var(--gold)', borderRadius: 999 }} />
+                          </div>
+                          <p className="small muted" style={{ margin: '4px 0 0' }}>Recording {recElapsed.toFixed(1)} seconds. Watch the bar so the level is steady and not clipping.</p>
+                        </div>
+                      )}
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {!isRec ? (
+                          <button className="btn" style={{ minHeight: 34, fontSize: 12 }} onClick={() => void startRecording(p.id, p.text)}>{take ? 'Re-record' : 'Record'}</button>
+                        ) : (
+                          <button className="btn btn-primary" style={{ minHeight: 34, fontSize: 12 }} onClick={stopRecording}>Stop and save</button>
+                        )}
+                        {take && <button className="btn btn-ghost" style={{ minHeight: 34, fontSize: 12 }} onClick={() => playTake(take)}>Play take</button>}
+                        {take && <button className="btn btn-ghost" style={{ minHeight: 34, fontSize: 12 }} onClick={() => void deleteTake(take.id)}>Delete take</button>}
+                      </div>
+                    </div>
+                  );
+                })}
+                {!studioPrompts.length && <p className="small muted">Add text above, or add your own lines below, and they will show up here as recording prompts.</p>}
+              </div>
+
+              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                <input className="field" value={newPrompt} onChange={(e) => setNewPrompt(e.target.value)} placeholder="Add your own line to read" aria-label="Add your own recording line" onKeyDown={(e) => { if (e.key === 'Enter' && newPrompt.trim()) { setCustomPrompts((c) => [...c, newPrompt.trim()]); setNewPrompt(''); } }} />
+                <button className="btn" onClick={() => { if (newPrompt.trim()) { setCustomPrompts((c) => [...c, newPrompt.trim()]); setNewPrompt(''); } }}>Add line</button>
+              </div>
+
+              <p style={{ marginTop: 14 }}>
+                <strong>{studioTakes.length} recordings</strong> <span className="muted">- {(studioSeconds / 60).toFixed(1)} minutes total. Twenty to thirty minutes is a sensible first target. More clean audio makes a better voice.</span>
+              </p>
+              <button className="btn btn-primary" disabled={!studioTakes.length} onClick={() => void exportDataset()}>Download training dataset</button>
+              <p className="small muted">The download holds your recordings as wav files at 22050 Hz, a metadata.csv in the trainer format, and step by step training notes for the open Piper trainer.</p>
+            </div>
+
+            <div>
+              <p className="field-label">3. Bring your trained voice back</p>
+              <p className="small muted">After training, the exporter gives you two files that belong together: a model file ending in .onnx and its config ending in .onnx.json. Import both here. The voice is stored on this device and appears in the Voice panel for the language you assign below.</p>
+              <label className="field-label" htmlFor="import-name">Name for the imported voice</label>
+              <input id="import-name" className="field" value={studioVoiceName} onChange={(e) => setStudioVoiceName(e.target.value)} placeholder="Defaults to the file name" style={{ marginBottom: 10 }} />
+              <label className="field-label" htmlFor="import-lang">Use this voice for</label>
+              <select id="import-lang" className="field" value={studioLang} onChange={(e) => setStudioLang(e.target.value)} style={{ marginBottom: 10 }}>
+                {LANG_LIST.map((l) => <option key={l.iso} value={l.iso}>{l.name} ({l.iso})</option>)}
+              </select>
+              <label className="field-label" htmlFor="import-onnx">Model file (.onnx)</label>
+              <input id="import-onnx" type="file" accept=".onnx" className="field" onChange={(e) => setImportOnnx(e.target.files?.[0] ?? null)} style={{ marginBottom: 10 }} />
+              <label className="field-label" htmlFor="import-json">Config file (.onnx.json)</label>
+              <input id="import-json" type="file" accept=".json,application/json" className="field" onChange={(e) => setImportJson(e.target.files?.[0] ?? null)} style={{ marginBottom: 10 }} />
+              <button className="btn btn-primary" disabled={!importOnnx || !importJson} onClick={() => void importTrainedVoice()}>Import trained voice</button>
+              {!importOnnx || !importJson ? <p className="small muted">Pick both files to enable import.</p> : null}
+
+              {importedVoices.length > 0 && (
+                <div style={{ marginTop: 14 }}>
+                  <p className="field-label">Your voices on this device</p>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    {importedVoices.map((v) => (
+                      <div key={v.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span><strong>{v.name}</strong> <span className="small muted">{langByIso(v.lang).name} - {v.speakers} speaker{v.speakers === 1 ? '' : 's'} - {v.createdAt.slice(0, 10)}</span></span>
+                        <button className="btn btn-ghost" style={{ minHeight: 30, fontSize: 12 }} onClick={() => { setPiperByLang((s) => ({ ...s, [v.lang]: { id: `local:${v.id}`, speaker: 0 } })); setVoiceMode('piper'); setShowVoice(true); setStatus(`${v.name} selected for ${langByIso(v.lang).name}.`); }}>Use voice</button>
+                        <button className="btn btn-ghost" style={{ minHeight: 30, fontSize: 12 }} onClick={() => void deleteImportedVoice(v.id)}>Delete</button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
         </section>
       )}
 

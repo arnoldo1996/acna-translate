@@ -82,6 +82,15 @@ Press Voice to control how the page sounds.
 - Controls: Play the page (reads across every column, segment by segment), Play column, Play per segment, Pause, Resume, Stop, speed, pitch for device voices, a voice picker and speaker picker per language, a slow practice mode at about sixty percent speed, repeat playback, and a WAV download per segment when a neural voice exists for that language. Space pauses and resumes while playing.
 - The cell being read is highlighted as playback moves.
 
+### Train your own voice (Voice studio)
+
+Press Voice studio in the header. It turns the lines of your own document (plus any lines you add yourself) into recording prompts.
+
+1. Name your voice, pick the recording language and the pronunciation voice name the trainer will use.
+2. Record each line with the microphone. Takes are converted to mono 22050 Hz wav files on this device, can be played back and re-recorded, and are kept in browser storage until you delete them. Nothing is uploaded.
+3. Download the training dataset as a zip: wav files, a metadata.csv in the trainer format, metadata.json, and step by step notes for the open OHF-Voice piper1-gpl trainer (fine-tune from a matching base checkpoint). Training needs a GPU and usually hours, and more clean audio makes a better voice. Twenty to thirty minutes is a sensible first target.
+4. Export the trained voice to ONNX with the trainer export tool. It gives you a model file and its config file. Import both files back into Voice studio, assign a language, and your voice appears in the Voice panel for that language and can read the page like any other neural voice. Imported voices stay in browser storage on this device.
+
 More things to poke at: Focus dims every column except one, Surprise language adds a random catalogue language, documents can be saved and reopened from this device, and the reader estimates how long the source takes to hear.
 
 ## Languages
