@@ -12,7 +12,8 @@ interface Props {
   playItems: PlayFn;
   onEnsurePair: (a: string, b: string) => void;
   translateLine: (text: string, from: string, to: string) => Promise<string>;
-  chatReply: (history: { role: 'user' | 'assistant'; text: string }[], myLang: string, targetLang: string) => Promise<string | null>;
+  chatReply: (history: { role: 'user' | 'assistant'; text: string }[], myLang: string, targetLang: string, onNote: (n: string) => void) => Promise<string | null>;
+  partnerLabel: string;
 }
 
 type Mode = 'flashcards' | 'dictation' | 'quiz' | 'shadow' | 'conversation';
@@ -34,11 +35,15 @@ function shuffled<T>(arr: T[]): T[] {
 
 const PROGRESS_KEY = 'acna-learning-progress-v1';
 
-export default function LearningStudio({ pageLanguages, textsByLang, playItems, onEnsurePair, translateLine, chatReply }: Props) {
+export default function LearningStudio({ pageLanguages, textsByLang, playItems, onEnsurePair, translateLine, chatReply, partnerLabel }: Props) {
   // No pair is assumed. Both picks start empty and belong to the user.
   const [langA, setLangA] = useState('');
   const [langB, setLangB] = useState('');
-  const [mode, setMode] = useState<Mode>('flashcards');
+  const [mode, setMode] = useState<Mode>(() => {
+    try { const m = localStorage.getItem('acna-learning-mode'); return (m === 'dictation' || m === 'quiz' || m === 'shadow' || m === 'flashcards') ? m : 'conversation'; } catch { return 'conversation'; }
+  });
+  useEffect(() => { try { localStorage.setItem('acna-learning-mode', mode); } catch { /* session only */ } }, [mode]);
+  const [chatNote, setChatNote] = useState('');
   const [pairAdded, setPairAdded] = useState(false);
 
   const pairKey = `${langA}|${langB}`;
@@ -62,7 +67,6 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatListening, setChatListening] = useState(false);
-  const usedPartnerSegs = useRef<number[]>([]);
 
   useEffect(() => {
     setOrder(shuffled(rows.map((r) => r.seg)));
@@ -118,27 +122,18 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
     try { rec.start(); } catch { setListening(false); }
   }
 
-  function nextDocPartnerLine(): { text: string; seg: number } | null {
-    const fresh = rows.find((r) => !usedPartnerSegs.current.includes(r.seg));
-    const pick = fresh ?? rows[0];
-    if (!pick) return null;
-    usedPartnerSegs.current = [...usedPartnerSegs.current, pick.seg];
-    return { text: pick.b, seg: pick.seg };
-  }
-
   async function partnerTurn(extraHistory: { role: 'user' | 'assistant'; text: string }[]): Promise<void> {
-    let replyTarget: string | null = null;
-    try { replyTarget = await chatReply(extraHistory, langA, langB); } catch { replyTarget = null; }
-    let seg: number | undefined;
-    if (!replyTarget) {
-      const doc = nextDocPartnerLine();
-      if (!doc) return;
-      replyTarget = doc.text; seg = doc.seg;
-    }
-    let replyMine = replyTarget;
-    try { replyMine = await translateLine(replyTarget, langB, langA); } catch { /* show target only */ }
-    setTurns((prev) => [...prev, { who: 'partner', mine: replyMine, theirs: replyTarget!, seg }]);
-    play([{ lang: langB, text: replyTarget, seg: seg ?? -1, label: `${metaB.name} partner reply` }]);
+    try {
+      const replyTarget = await chatReply(extraHistory, langA, langB, setChatNote);
+      if (!replyTarget) throw new Error('empty reply');
+      let replyMine = replyTarget;
+      try { replyMine = await translateLine(replyTarget, langB, langA); } catch { /* show target only */ }
+      setTurns((prev) => [...prev, { who: 'partner', mine: replyMine, theirs: replyTarget }]);
+      play([{ lang: langB, text: replyTarget, seg: -1, label: `${metaB.name} partner reply` }]);
+    } catch {
+      const msg = `Your conversation partner could not reply just now. Check your connection, or pick a chat engine in Settings, then try again.`;
+      setTurns((prev) => [...prev, { who: 'partner', mine: msg, theirs: msg }]);
+    } finally { setChatNote(''); }
   }
 
   async function sendChat() {
@@ -200,6 +195,16 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12, marginBottom: 12 }}>
         {selectPair('Your language', langA, setLangA, 'learn-a')}
         {selectPair('Language you are learning', langB, setLangB, 'learn-b')}
+        <div>
+          <label className="field-label" htmlFor="learn-mode-early">Practice style</label>
+          <select id="learn-mode-early" className="field" value={mode} onChange={(e) => setMode(e.target.value as Mode)}>
+            <option value="flashcards">Flashcards</option>
+            <option value="dictation">Dictation</option>
+            <option value="quiz">Quiz</option>
+            <option value="shadow">Shadow practice</option>
+            <option value="conversation">Conversation</option>
+          </select>
+        </div>
       </div>
       {pageLanguages.length > 1 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
@@ -216,25 +221,33 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
   );
 
   if (!langA || !langB) {
-    return pickerPanel(<p className="muted">Pick both languages to start. Nothing is chosen for you.</p>);
+    return pickerPanel(<p className="muted">Choose your language and the language you are learning.</p>);
   }
   if (langA === langB) {
     return pickerPanel(<p className="muted">Pick two different languages, one in each box.</p>);
   }
   const bothOnPage = pageLanguages.includes(langA) && pageLanguages.includes(langB);
-  if (!bothOnPage) {
+  if (!bothOnPage && mode !== 'conversation') {
     return pickerPanel(
       <>
         <p className="muted">
           {langByIso(langA).name} and {langByIso(langB).name} are not both on your page yet, so there are no shared lines to practise with.
         </p>
-        <button className="btn btn-primary" onClick={() => { onEnsurePair(langA, langB); setPairAdded(true); }}>Put both on my page</button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button className="btn btn-primary" onClick={() => { onEnsurePair(langA, langB); setPairAdded(true); }}>Put both on my page for flashcards and quizzes</button>
+          <button className="btn" onClick={() => setMode('conversation')}>Or start a conversation now</button>
+        </div>
         {pairAdded && <p className="small muted" style={{ marginTop: 8 }}>Added to your page. Switch to the Translate tab, press Translate, then come back here and the lines will line up.</p>}
       </>,
     );
   }
-  if (!rows.length) {
-    return pickerPanel(<p className="muted">Nothing to practise yet for this pair. Translate the page first, then the lines will line up here.</p>);
+  if (!rows.length && mode !== 'conversation') {
+    return pickerPanel(
+      <>
+        <p className="muted">Flashcards, dictation, quiz and shadow practice work from lines you have translated. Conversation does not need any of that. It starts from whatever you say.</p>
+        <button className="btn btn-primary" onClick={() => setMode('conversation')}>Start a conversation</button>
+      </>,
+    );
   }
 
   const knownCount = rows.filter((r) => known.includes(r.seg)).length;
@@ -359,7 +372,9 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
 
       {mode === 'conversation' && (
         <div>
-          <p className="muted">Talk back and forth. Type or speak in {metaA.name}. Your words appear in {metaB.name} too, and your partner answers in {metaB.name} with a translation underneath. With a chat model engine selected in Settings your partner replies live. With a translation engine your partner replies using the next unused line from your document.</p>
+          <p className="muted">Talk back and forth about anything. Type or speak in {metaA.name}. Your words appear in {metaB.name} too, and your partner answers live in {metaB.name} with a translation underneath. Your partner is the model from your Settings engine, the same one the Translate tab uses. Translation only engines cannot invent replies, so for those the partner falls back to the on-device chat model chosen in Settings, which downloads once and then talks offline.</p>
+          <p className="small muted" style={{ marginTop: 0 }}>Partner: {partnerLabel}. Change the engine or the on-device chat model any time in Settings.</p>
+          {chatNote && <p className="small muted" style={{ marginTop: 0 }}>{chatNote}</p>}
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 14 }} aria-label="Conversation">
             {!turns.length && <p className="small muted">No turns yet. Let your partner start, or say something yourself below.</p>}
@@ -378,7 +393,7 @@ export default function LearningStudio({ pageLanguages, textsByLang, playItems, 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
             <button className="btn" disabled={chatBusy || !!turns.length} onClick={() => { setChatBusy(true); void partnerTurn([]).finally(() => setChatBusy(false)); }}>Partner starts</button>
             {turns.length > 0 && <button className="btn btn-ghost" onClick={exportChat}>Download transcript</button>}
-            {turns.length > 0 && <button className="btn btn-ghost" onClick={() => { setTurns([]); usedPartnerSegs.current = []; }}>Start again</button>}
+            {turns.length > 0 && <button className="btn btn-ghost" onClick={() => { setTurns([]); }}>Start again</button>}
           </div>
 
           <label className="field-label" htmlFor="chat-input">Your turn, in {metaA.name}</label>

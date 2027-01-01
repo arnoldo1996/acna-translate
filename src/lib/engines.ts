@@ -23,6 +23,7 @@ export interface EngineSettings {
   ollamaModel: string;
   azureKey: string;
   azureRegion: string;
+  chatModel: string;
 }
 
 export const DEFAULT_SETTINGS: EngineSettings = {
@@ -37,6 +38,7 @@ export const DEFAULT_SETTINGS: EngineSettings = {
   ollamaModel: 'translategemma:4b',
   azureKey: '',
   azureRegion: '',
+  chatModel: 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC',
 };
 
 export const ENGINES: { id: EngineId; name: string; blurb: string; needsKey: boolean; licence: string }[] = [
@@ -291,8 +293,10 @@ export async function converse(args: {
   myLang: string;
   targetLang: string;
   history: { role: 'user' | 'assistant'; text: string }[];
+  model?: string;
+  onNote?: (note: string) => void;
 }): Promise<string | null> {
-  const { engine, settings, myLang, targetLang, history } = args;
+  const { engine, settings, myLang, targetLang, history, model, onNote } = args;
   const system = `You are a friendly conversation partner helping someone who speaks ${langByIso(myLang).name} learn ${langByIso(targetLang).name}. Keep replies short, one or two simple natural sentences. Reply only in ${langByIso(targetLang).name}. No translations and no explanations.`;
   if (engine === 'ollama') {
     const base = settings.ollamaUrl.trim().replace(/\/$/, '');
@@ -316,5 +320,27 @@ export async function converse(args: {
     const data = await res.json();
     return (data?.choices?.[0]?.message?.content ?? '').trim() || null;
   }
-  return null;
+
+  // Every other engine choice gets a live partner that runs on this device
+  // through WebLLM. The model downloads once and then talks offline.
+  const modelId = model || 'Qwen2.5-0.5B-Instruct-q4f32_1-MLC';
+  // @ts-ignore webllm ships its own types but loads lazily here
+  const webllm: any = await import('@mlc-ai/web-llm');
+  if (!webllmEngine || webllmModel !== modelId) {
+    if (webllmEngine) { try { await webllmEngine.unload(); } catch { /* already gone */ } webllmEngine = null; }
+    onNote?.(`Downloading the conversation partner once (about a gigabyte with runtime). This happens once, then it works offline.`);
+    webllmEngine = await webllm.CreateMLCEngine(modelId, {
+      initProgressCallback: (p: any) => { if (p?.text) onNote?.(String(p.text)); },
+    });
+    webllmModel = modelId;
+  }
+  const messages = history.length
+    ? [{ role: 'system', content: system }, ...history]
+    : [{ role: 'system', content: system }, { role: 'user', content: `Greet me in ${langByIso(targetLang).name} and start a friendly short conversation. Ask me one simple question I can answer.` }];
+  const reply = await webllmEngine.chat.completions.create({ messages, temperature: 0.7, max_tokens: 140 });
+  const textOut = reply?.choices?.[0]?.message?.content;
+  return typeof textOut === 'string' && textOut.trim() ? textOut.trim() : null;
 }
+
+let webllmEngine: any = null;
+let webllmModel = '';

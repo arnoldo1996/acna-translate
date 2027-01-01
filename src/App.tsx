@@ -709,7 +709,8 @@ export default function App() {
           textsByLang={Object.fromEntries(allCols.map((code) => [code, code === sourceLang ? segments : segments.map((_, i) => results[code]?.[i] ?? '')]))}
           playItems={playItems}
           translateLine={async (text, from, to) => (from === to ? text : translateSegment({ engine, settings, source: from, target: to, text }))}
-          chatReply={(history, myLang, targetLang) => converse({ engine, settings, myLang, targetLang, history })}
+          chatReply={(history, myLang, targetLang, onNote) => converse({ engine, settings, myLang, targetLang, history, model: settings.chatModel, onNote })}
+          partnerLabel={engine === 'ollama' || engine === 'openai' ? `your Settings engine: ${ENGINES.find((e) => e.id === engine)?.name ?? engine}` : `your Settings translation engine for your turns, plus the on-device chat model from Settings for replies`}
           onEnsurePair={(a, b) => {
             setTargets((prev) => [...new Set([...prev, ...(a !== sourceLang ? [a] : []), ...(b !== sourceLang ? [b] : [])])]);
           }}
@@ -740,6 +741,15 @@ export default function App() {
                 <input type="checkbox" checked={includeSource} onChange={(e) => setIncludeSource(e.target.checked)} /> Show the source column
               </label>
             </div>
+          </div>
+          <div style={{ maxWidth: 460, marginBottom: 16 }}>
+            <label className="field-label" htmlFor="set-chat-model">Conversation partner model (used when the engine above only translates)</label>
+            <select id="set-chat-model" className="field" value={settings.chatModel} onChange={(e) => setEng('chatModel', e.target.value)}>
+              <option value="Qwen2.5-0.5B-Instruct-q4f32_1-MLC">Qwen 2.5 0.5B on this device</option>
+              <option value="SmolLM2-360M-Instruct-q4f16_1-MLC">SmolLM2 360M on this device (smallest)</option>
+              <option value="Llama-3.2-1B-Instruct-q4f32_1-MLC">Llama 3.2 1B on this device (bigger, steadier)</option>
+            </select>
+            <p className="small muted">The Learning partner is you chatting against a model. With Ollama or an OpenAI compatible engine selected above, the partner is that model. With a translation only engine, your turns are translated by it and replies come from this on-device chat model. The first reply downloads it once.</p>
           </div>
           <p className="field-label">Translation engine</p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
