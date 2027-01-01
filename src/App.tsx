@@ -20,20 +20,23 @@ interface UiState {
   settings: EngineSettings; theme: string; colsMode: string; fontSize: number; includeSource: boolean;
   voiceMode: 'piper' | 'system'; rate: number; pitch: number;
   systemVoiceByLang: Record<string, string>; piperByLang: Record<string, { id: string; speaker: number }>;
+  tab: string;
 }
+type TabId = 'translate' | 'voice' | 'settings';
 interface PlayItem { lang: string; text: string; seg: number; label: string }
 
 function loadUi(): UiState {
   const fallback: UiState = {
     sourceText: '', docTitle: '', sourceLang: 'en', targets: [], engine: 'mymemory',
     settings: DEFAULT_SETTINGS, theme: 'control', colsMode: 'fill', fontSize: 16, includeSource: true,
-    voiceMode: 'piper', rate: 1, pitch: 1, systemVoiceByLang: {}, piperByLang: {},
+    voiceMode: 'piper', rate: 1, pitch: 1, systemVoiceByLang: {}, piperByLang: {}, tab: 'translate',
   };
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return fallback;
     const p = JSON.parse(raw) as Partial<UiState>;
-    return { ...fallback, ...p, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) }, systemVoiceByLang: p.systemVoiceByLang ?? {}, piperByLang: p.piperByLang ?? {} };
+    const tab = p.tab === 'voice' || p.tab === 'settings' || p.tab === 'translate' ? p.tab : 'translate';
+    return { ...fallback, ...p, tab, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) }, systemVoiceByLang: p.systemVoiceByLang ?? {}, piperByLang: p.piperByLang ?? {} };
   } catch { return fallback; }
 }
 function loadDocs(): SavedDoc[] {
@@ -53,8 +56,7 @@ export default function App() {
   const [fontSize, setFontSize] = useState(initial.fontSize);
   const [includeSource, setIncludeSource] = useState(initial.includeSource);
   const [query, setQuery] = useState('');
-  const [showSettings, setShowSettings] = useState(false);
-  const [showVoice, setShowVoice] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabId>(initial.tab as TabId);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, note: '' });
   const [status, setStatus] = useState('');
@@ -80,7 +82,6 @@ export default function App() {
   const [slowOn, setSlowOn] = useState(false);
   const [focusLang, setFocusLang] = useState<string | null>(null);
   // Voice studio: record prompts, export a Piper training dataset, import a trained voice back.
-  const [showStudio, setShowStudio] = useState(false);
   const [takes, setTakes] = useState<VoiceTake[]>([]);
   const [importedVoices, setImportedVoices] = useState<ImportedVoice[]>([]);
   const [customPrompts, setCustomPrompts] = useState<string[]>([]);
@@ -100,9 +101,9 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    const ui: UiState = { sourceText, docTitle, sourceLang, targets, engine, settings, theme, colsMode, fontSize, includeSource, voiceMode, rate, pitch, systemVoiceByLang, piperByLang };
+    const ui: UiState = { sourceText, docTitle, sourceLang, targets, engine, settings, theme, colsMode, fontSize, includeSource, voiceMode, rate, pitch, systemVoiceByLang, piperByLang, tab: activeTab };
     try { localStorage.setItem(STORE_KEY, JSON.stringify(ui)); } catch { /* keep working */ }
-  }, [theme, sourceText, docTitle, sourceLang, targets, engine, settings, colsMode, fontSize, includeSource, voiceMode, rate, pitch, systemVoiceByLang, piperByLang]);
+  }, [theme, sourceText, docTitle, sourceLang, targets, engine, settings, colsMode, fontSize, includeSource, voiceMode, rate, pitch, systemVoiceByLang, piperByLang, activeTab]);
 
   useEffect(() => { void loadSystemVoices().then(setSystemVoices); }, []);
   useEffect(() => {
@@ -110,9 +111,9 @@ export default function App() {
     void idbAll('voices').then((rows) => setImportedVoices(rows as ImportedVoice[])).catch(() => undefined);
   }, []);
   useEffect(() => {
-    if (!showVoice || piperCatalog) return;
+    if (piperCatalog) return;
     fetchPiperCatalog().then(setPiperCatalog).catch((e: any) => setVoiceNote(e?.message ?? 'Voice catalogue unavailable.'));
-  }, [showVoice, piperCatalog]);
+  }, [piperCatalog]);
 
   const segments = useMemo(() => splitSegments(sourceText), [sourceText]);
   const visibleTargets = targets.filter((t) => t !== sourceLang);
@@ -496,18 +497,30 @@ export default function App() {
           <p className="brand-small" style={{ margin: 0 }}>ACNA</p>
           <h1 className="serif" style={{ margin: '2px 0 0', fontSize: 30, lineHeight: 1.05 }}>ACNA Translate</h1>
         </div>
-        <button className="btn" aria-pressed={theme === 'swiss'} onClick={() => setTheme(theme === 'control' ? 'swiss' : 'control')}>{theme === 'control' ? 'Paper theme' : 'Studio theme'}</button>
-        <button className="btn" aria-expanded={showVoice} onClick={() => setShowVoice((v) => !v)}>Voice</button>
-        <button className="btn" aria-expanded={showStudio} onClick={() => setShowStudio((v) => !v)}>Voice studio</button>
-        <button className="btn" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)}>Engine settings</button>
       </header>
 
-      <p className="muted" style={{ maxWidth: 780, marginTop: 0, fontSize: 17, lineHeight: 1.55 }}>
-        Some sentences change their music in another language. Bring your text in, turn it, and hear how it lands.
-        Add the languages your readers need, adjust a word where it feels off, and send the page out when it sounds like you.
-      </p>
+      <nav role="tablist" aria-label="App sections" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', marginBottom: 16, flexWrap: 'wrap' }}>
+        {([['translate', 'Translate'], ['voice', 'Voice'], ['settings', 'Settings']] as [TabId, string][]).map(([id, label]) => (
+          <button
+            key={id}
+            role="tab"
+            aria-selected={activeTab === id}
+            onClick={() => setActiveTab(id)}
+            style={{ background: 'none', border: 0, borderBottom: activeTab === id ? '2px solid var(--gold)' : '2px solid transparent', color: activeTab === id ? 'var(--ink)' : 'var(--muted)', padding: '10px 16px', cursor: 'pointer', fontWeight: activeTab === id ? 700 : 400, minHeight: 44 }}
+          >
+            {label}
+          </button>
+        ))}
+      </nav>
 
-      {showVoice && (
+      {activeTab === 'translate' && (
+        <p className="muted" style={{ maxWidth: 780, marginTop: 0, fontSize: 17, lineHeight: 1.55 }}>
+          Some sentences change their music in another language. Bring your text in, turn it, and hear how it lands.
+          Add the languages your readers need, adjust a word where it feels off, and send the page out when it sounds like you.
+        </p>
+      )}
+
+      {activeTab === 'voice' && (
         <section className="panel no-print" aria-label="Voice settings" style={{ marginBottom: 16 }}>
           <p className="kicker" style={{ marginTop: 0 }}>Voice</p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
@@ -587,7 +600,7 @@ export default function App() {
         </section>
       )}
 
-      {showStudio && (
+      {activeTab === 'voice' && (
         <section className="panel no-print" aria-label="Voice studio" style={{ marginBottom: 16 }}>
           <p className="kicker" style={{ marginTop: 0 }}>Voice studio</p>
           <p className="muted" style={{ marginTop: 0, maxWidth: 860 }}>
@@ -677,7 +690,7 @@ export default function App() {
                     {importedVoices.map((v) => (
                       <div key={v.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                         <span><strong>{v.name}</strong> <span className="small muted">{langByIso(v.lang).name} - {v.speakers} speaker{v.speakers === 1 ? '' : 's'} - {v.createdAt.slice(0, 10)}</span></span>
-                        <button className="btn btn-ghost" style={{ minHeight: 30, fontSize: 12 }} onClick={() => { setPiperByLang((s) => ({ ...s, [v.lang]: { id: `local:${v.id}`, speaker: 0 } })); setVoiceMode('piper'); setShowVoice(true); setStatus(`${v.name} selected for ${langByIso(v.lang).name}.`); }}>Use voice</button>
+                        <button className="btn btn-ghost" style={{ minHeight: 30, fontSize: 12 }} onClick={() => { setPiperByLang((s) => ({ ...s, [v.lang]: { id: `local:${v.id}`, speaker: 0 } })); setVoiceMode('piper'); setActiveTab('voice'); setStatus(`${v.name} selected for ${langByIso(v.lang).name}.`); }}>Use voice</button>
                         <button className="btn btn-ghost" style={{ minHeight: 30, fontSize: 12 }} onClick={() => void deleteImportedVoice(v.id)}>Delete</button>
                       </div>
                     ))}
@@ -689,9 +702,32 @@ export default function App() {
         </section>
       )}
 
-      {showSettings && (
-        <section className="panel no-print" aria-label="Engine settings" style={{ marginBottom: 16 }}>
-          <p className="kicker" style={{ marginTop: 0 }}>Translation engine</p>
+      {activeTab === 'settings' && (
+        <section className="panel no-print" aria-label="Settings" style={{ marginBottom: 16 }}>
+          <p className="kicker" style={{ marginTop: 0 }}>Settings</p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12, marginBottom: 16 }}>
+            <div>
+              <label className="field-label" htmlFor="set-theme">Appearance</label>
+              <select id="set-theme" className="field" value={theme} onChange={(e) => setTheme(e.target.value)}>
+                <option value="control">Studio theme (dark)</option>
+                <option value="swiss">Paper theme (light)</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="set-cols">Columns at a time</label>
+              <select id="set-cols" className="field" value={colsMode} onChange={(e) => setColsMode(e.target.value)}>
+                <option value="fill">Fill the page</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="6">6</option>
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="set-fsize">Reading text size {fontSize}px</label>
+              <input id="set-fsize" type="range" min={13} max={21} value={fontSize} onChange={(e) => setFontSize(Number(e.target.value))} style={{ width: '100%' }} />
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: 14 }}>
+                <input type="checkbox" checked={includeSource} onChange={(e) => setIncludeSource(e.target.checked)} /> Show the source column
+              </label>
+            </div>
+          </div>
+          <p className="field-label">Translation engine</p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
             <div>
               <label className="field-label" htmlFor="engine">Engine</label>
@@ -759,7 +795,7 @@ export default function App() {
         </section>
       )}
 
-      <section className="panel no-print" aria-label="Import and languages" style={{ marginBottom: 16 }}>
+      <section className="panel no-print" aria-label="Import and languages" style={{ marginBottom: 16, display: activeTab === 'translate' ? undefined : 'none' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
           <div>
             <label className="field-label" htmlFor="doc-title">Title</label>
@@ -863,7 +899,7 @@ export default function App() {
         </div>
       )}
 
-      {allCols.length && segments.length ? (
+      {activeTab === 'translate' && allCols.length && segments.length ? (
         blocks.map((block, bi) => (
           <section key={bi} className="reader" aria-label={`Column block ${bi + 1}`} style={{ marginBottom: 16 }}>
             <div className="reader-head" style={{ display: 'grid', gridTemplateColumns: `repeat(${block.length}, minmax(0, 1fr))` }}>
@@ -926,9 +962,9 @@ export default function App() {
             ))}
           </section>
         ))
-      ) : (
+      ) : activeTab === 'translate' ? (
         <div className="notice">Nothing here yet. Add text, choose languages, and the page builds itself around them.</div>
-      )}
+      ) : null}
 
       <footer className="muted small" style={{ marginTop: 8 }}>
         <p>Machine translation makes mistakes. Have important text checked by a speaker of the language.</p>

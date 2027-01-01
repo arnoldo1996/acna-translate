@@ -74,7 +74,7 @@ See `ATTRIBUTION/register.csv` for the source register, in the LOCI style.
 
 ## Voice and playback
 
-Press Voice to control how the page sounds.
+Open the Voice tab to control how the page sounds.
 
 - Two routes: neural Piper voices that run on this device, or the voices already built into the browser and operating system.
 - The Piper voice list is fetched live from the official rhasspy/piper-voices catalogue on Hugging Face. Nothing is baked into the app, so new voices appear as they are published. Selecting a voice downloads it once (tens of MB), then it plays offline.
@@ -84,7 +84,7 @@ Press Voice to control how the page sounds.
 
 ### Train your own voice (Voice studio)
 
-Press Voice studio in the header. It turns the lines of your own document (plus any lines you add yourself) into recording prompts.
+Open the Voice tab and scroll to Voice studio. It turns the lines of your own document (plus any lines you add yourself) into recording prompts.
 
 1. Name your voice, pick the recording language and the pronunciation voice name the trainer will use.
 2. Record each line with the microphone. Takes are converted to mono 22050 Hz wav files on this device, can be played back and re-recorded, and are kept in browser storage until you delete them. Nothing is uploaded.
