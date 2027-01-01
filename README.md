@@ -77,7 +77,7 @@ See `ATTRIBUTION/register.csv` for the source register, in the LOCI style.
 Open the Voice tab to control how the page sounds.
 
 - Two routes: neural Piper voices that run on this device, or the voices already built into the browser and operating system.
-- The Piper voice list is fetched live from the official rhasspy/piper-voices catalogue on Hugging Face. Nothing is baked into the app, so new voices appear as they are published. Selecting a voice downloads it once (tens of MB), then it plays offline.
+- The Piper voice list is fetched live from the official rhasspy/piper-voices catalogue on Hugging Face. Nothing is baked into the app, so new voices appear as they are published. The default pick per language favours clean single speaker studio voices over large multi speaker audiobook sets, which tend to sound rough despite a high quality label. Every voice stays available in the picker. Selecting a voice downloads it once (tens of MB), then it plays offline.
 - Piper coverage today includes English (many voices), Afrikaans, isiXhosa, Sesotho, Setswana, Swahili, French, Spanish, German and Portuguese. isiZulu has no Piper voice yet, so playback falls back to a device voice and the panel says so.
 - Controls: Play the page (reads across every column, segment by segment), Play column, Play per segment, Pause, Resume, Stop, speed, pitch for device voices, a voice picker and speaker picker per language, a slow practice mode at about sixty percent speed, repeat playback, and a WAV download per segment when a neural voice exists for that language. Space pauses and resumes while playing.
 - The cell being read is highlighted as playback moves.

@@ -36,12 +36,26 @@ export async function fetchPiperCatalog(): Promise<PiperVoice[]> {
 
 const qualityRank = (q: string) => (q === 'high' ? 3 : q === 'medium' ? 2 : q === 'low' ? 1 : 0);
 
-/** Neural voices for a language, best quality first. Empty when none exist yet. */
+/**
+ * Neural voices for a language, ranked for how clean they tend to sound.
+ * A high label alone is a poor guide: large multi speaker audiobook and
+ * crowdsourced sets rank high on paper and sound rough in practice, so
+ * single speaker studio voices come first and those sets sink to the
+ * bottom of the list while staying available to pick by hand.
+ */
+function voiceScore(v: PiperVoice): number {
+  let score = qualityRank(v.quality) * 100;
+  if (v.speakers === 1) score += 15;
+  if (v.speakers > 20) score -= 60;
+  if (/libritts|vctk|l2arctic|arctic|multi/i.test(v.id)) score -= 80;
+  return score;
+}
+
 export function piperFor(catalog: PiperVoice[], iso: string): PiperVoice[] {
   const primary = iso.toLowerCase().split('-')[0];
   return catalog
     .filter((v) => v.family === primary)
-    .sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality) || b.speakers - a.speakers || a.id.localeCompare(b.id));
+    .sort((a, b) => voiceScore(b) - voiceScore(a) || a.speakers - b.speakers || a.id.localeCompare(b.id));
 }
 
 export function loadSystemVoices(): Promise<SpeechSynthesisVoice[]> {
