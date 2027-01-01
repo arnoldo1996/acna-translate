@@ -93,6 +93,15 @@ Open the Voice tab and scroll to Voice studio. It turns the lines of your own do
 
 More things to poke at: Focus dims every column except one, Surprise language adds a random catalogue language, documents can be saved and reopened from this device, and the reader estimates how long the source takes to hear.
 
+## Learning studio
+
+Open the Learning tab and practise back and forth between a language you know and one you are learning, using the lines already on your page. Pick both languages from whatever is on the page. If a line has not been translated yet, it simply does not appear.
+
+- Flashcards: say the line, turn the card over, listen in either language, tap words to hear them on their own, and mark lines as known. Progress is saved on this device per language pair.
+- Dictation: listen to the target line, type what you heard, and get a match score. You can also say your answer out loud where the browser supports speech recognition.
+- Quiz: read a line in your language and pick its match from the other lines on the page.
+- Shadow practice: play a line in your language, then in the target language, or hear the target line three times while you speak along. Slow practice from the Voice tab applies here too.
+
 ## Languages
 
 The catalogue in `src/lib/languages.ts` carries the South African official

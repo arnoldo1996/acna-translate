@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Logo from './components/Logo';
+import LearningStudio from './components/LearningStudio';
 import { LANG_LIST, langByIso, presetByGroup } from './lib/languages';
 import { DEFAULT_SETTINGS, ENGINES, clearCache, translateSegment, type EngineId, type EngineSettings } from './lib/engines';
 import { detectLanguage, splitSegments } from './lib/segment';
@@ -22,7 +23,7 @@ interface UiState {
   systemVoiceByLang: Record<string, string>; piperByLang: Record<string, { id: string; speaker: number }>;
   tab: string;
 }
-type TabId = 'translate' | 'voice' | 'settings';
+type TabId = 'translate' | 'learning' | 'voice' | 'settings';
 interface PlayItem { lang: string; text: string; seg: number; label: string }
 
 function loadUi(): UiState {
@@ -35,7 +36,7 @@ function loadUi(): UiState {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return fallback;
     const p = JSON.parse(raw) as Partial<UiState>;
-    const tab = p.tab === 'voice' || p.tab === 'settings' || p.tab === 'translate' ? p.tab : 'translate';
+    const tab = p.tab === 'voice' || p.tab === 'settings' || p.tab === 'learning' || p.tab === 'translate' ? p.tab : 'translate';
     return { ...fallback, ...p, tab, settings: { ...DEFAULT_SETTINGS, ...(p.settings ?? {}) }, systemVoiceByLang: p.systemVoiceByLang ?? {}, piperByLang: p.piperByLang ?? {} };
   } catch { return fallback; }
 }
@@ -500,7 +501,7 @@ export default function App() {
       </header>
 
       <nav role="tablist" aria-label="App sections" style={{ display: 'flex', gap: 4, borderBottom: '1px solid var(--line)', marginBottom: 16, flexWrap: 'wrap' }}>
-        {([['translate', 'Translate'], ['voice', 'Voice'], ['settings', 'Settings']] as [TabId, string][]).map(([id, label]) => (
+        {([['translate', 'Translate'], ['learning', 'Learning'], ['voice', 'Voice'], ['settings', 'Settings']] as [TabId, string][]).map(([id, label]) => (
           <button
             key={id}
             role="tab"
@@ -700,6 +701,16 @@ export default function App() {
             </div>
           </div>
         </section>
+      )}
+
+      {activeTab === 'learning' && (
+        <LearningStudio
+          languages={allCols}
+          textsByLang={Object.fromEntries(allCols.map((code) => [code, code === sourceLang ? segments : segments.map((_, i) => results[code]?.[i] ?? '')]))}
+          defaultA={sourceLang}
+          defaultB={visibleTargets[0] ?? sourceLang}
+          playItems={playItems}
+        />
       )}
 
       {activeTab === 'settings' && (
